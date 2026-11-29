@@ -83,8 +83,10 @@ async def perform_historical_rates_update(context, token: str, mongodb: MongoDB)
         "DOGE",
         # "SHIB",
         "CCD",
-        "EURR",
-        "USDR",
+        # StablR's two tokens are shutting down; CoinGecko answers 404 for
+        # stablr-usd since 2026-11-29.
+        # "EURR",
+        # "USDR",
     ]:
         return True
 
