@@ -7,6 +7,7 @@ repr of the wrapper instead.
 """
 
 import cbor2
+import pytest
 
 from ccdexplorer.ccdexplorer_site.app.utils import decode_memo, memo_for_display
 
@@ -22,7 +23,10 @@ def test_a_tag_24_memo_decodes_to_the_text_inside():
 
 
 def test_the_transaction_page_prints_the_text_not_the_wrapper():
-    assert memo_for_display(_wrapped(RECEIPT)) == f"Memo: {RECEIPT}"
+    shown = memo_for_display(_wrapped(RECEIPT))
+
+    assert "CBORTag" not in shown
+    assert shown.endswith(f">x402r</a>:{RECEIPT.removeprefix('x402r:')}")
 
 
 def test_a_plain_text_memo_is_unchanged():
@@ -53,4 +57,51 @@ def test_a_cbor2_without_the_c_extension_still_unwraps(monkeypatch):
     """
     monkeypatch.delattr(cbor2, "break_marker", raising=False)
 
+    assert decode_memo(_wrapped(RECEIPT)) == RECEIPT
+
+
+# --- the x402 receipt links to the article that explains it ------------------
+
+ARTICLE = "https://www.concordium.com/article/x402-explained-agentic-payments-identity"
+HASH = RECEIPT.removeprefix("x402r:")
+
+
+def test_an_x402_receipt_links_its_prefix_to_the_explainer():
+    shown = memo_for_display(_wrapped(RECEIPT))
+
+    assert shown.startswith(f'Memo: <a href="{ARTICLE}"')
+    assert 'rel="noopener' in shown
+    # the hash is the sender's reference, shown as text and not linked
+    assert shown.endswith(f">x402r</a>:{HASH}")
+
+
+@pytest.mark.parametrize(
+    "memo_text",
+    [
+        "x402r:" + HASH[:-1],  # a hash one character short
+        "x402r:" + HASH + "0",  # one character long
+        "x402r:" + HASH.upper(),  # not the lower-case hex the receipts use
+        "x402r: " + HASH,
+        "see x402r:" + HASH,  # not the whole memo
+        "x402:" + HASH,  # another prefix
+        "hello",
+    ],
+)
+def test_anything_that_is_not_exactly_a_receipt_is_not_linked(memo_text):
+    shown = memo_for_display(_wrapped(memo_text))
+
+    assert "<a " not in shown
+    assert shown == f"Memo: {memo_text}"
+
+
+def test_a_hostile_memo_cannot_bring_its_own_link():
+    memo_text = 'x402r:" onmouseover="alert(1)"><a href="javascript:alert(1)">' + HASH
+    shown = memo_for_display(_wrapped(memo_text))
+
+    assert "<a " not in shown
+    assert "<" not in shown.removeprefix("Memo: ")
+
+
+def test_the_link_is_not_in_what_the_decoder_returns():
+    """decode_memo feeds the csv export, where markup would be corruption."""
     assert decode_memo(_wrapped(RECEIPT)) == RECEIPT
