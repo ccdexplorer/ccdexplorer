@@ -864,7 +864,7 @@ DAILY_LIMITS = ChartSpec(
     # statistics.py already serves this one's png.
     has_image=True,
     has_page=True,
-    docs_path="charts/fee_stabilization/",
+    docs_path="charts/daily_limits/",
 )
 
 REALIZED_PRICES = ChartSpec(
