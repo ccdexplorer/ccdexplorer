@@ -1853,8 +1853,10 @@ def _unwrap_embedded_cbor(value):
             inner = cbor2.loads(value.value)
         except Exception:  # noqa: BLE001 -- arbitrary on-chain bytes
             return value
-        # a lone 0xff does not raise: cbor2 hands back its break sentinel
-        if inner is not cbor2.break_marker:
+        # a lone 0xff does not raise in the C extension: it hands back its break
+        # sentinel. The pure-python cbor2 has no such name, so ask for it
+        # rather than assume it is there.
+        if inner is not getattr(cbor2, "break_marker", object()):
             return inner
     return value
 
