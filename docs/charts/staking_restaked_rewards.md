@@ -9,8 +9,15 @@ Share of staking rewards that was restaked rather than paid out, per day.
 | Collection | `statistics`, type `statistics_daily_payday` |
 | Field | `restaked_rewards_perc` |
 
-Computed upstream as restaked rewards over total rewards for the day. Stored
-as a fraction, not a percentage: a value of 0.79 means 79 per cent.
+Computed per payday as
+
+```
+restaked_rewards_perc = restaked rewards / (restaked rewards + paid-out rewards)
+```
+
+where restaked rewards are the rewards that were added back to the recipient's
+stake and paid-out rewards are the ones paid to the account balance. Stored as a
+fraction, not a percentage: a value of 0.79 means 79 per cent.
 
 Whether rewards are restaked is a per-account setting, so the figure moves
 with the composition of stake rather than with any protocol parameter.

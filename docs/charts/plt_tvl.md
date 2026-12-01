@@ -10,7 +10,10 @@ Total value locked in Protocol Level Token stablecoins, in USD.
 | Field | `tokens.<SYMBOL>.USD.total_supply` |
 
 Each document holds one entry per PLT, keyed by symbol, with supply in the
-token's own currency and converted to USD at that day's rate. Only tokens
+token's own currency and converted to USD. The supply is the token's total
+supply read from the node at the day's last block, scaled by the token's
+decimals. The rate is that day's stored rate for the currency the token tracks;
+when no rate is stored for the day, the rate is taken as 1.0. Only tokens
 declaring a `stablecoin_tracks` currency are included in the total; PLTs that
 track nothing are excluded, since the chart is of stablecoins.
 
@@ -35,5 +38,5 @@ on their native chains.
 
 | | |
 |---|---|
-| Producer | Dagster PLT assets |
+| Producer | Dagster `plt_statistics` asset, nightrunner |
 | Frequency | one document per day |

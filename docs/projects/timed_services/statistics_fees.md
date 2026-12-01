@@ -28,9 +28,14 @@ The following pipeline is executed on the `transactions` collection. Note that i
             ]
 ```
 
-## Examples
-TODO
+The pipeline sums `account_transaction.cost`, in microCCD, over the transactions whose block height falls between the first and last block of the day. Rejected transactions pay a fee too and are included. If there are no transactions the day is stored as 0.
+
+The document is stored in the `statistics` collection, with `_id` `<date>-statistics_transaction_fees` and the field `fee_for_day`.
+
+## Where is this data used?
+
+The [Transaction fees chart](../../charts/transaction_fees.md).
 
 ## Location
-`Nightrunner - TransactionFees
 
+`nightrunner - tx_fees`

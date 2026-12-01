@@ -2,7 +2,7 @@
 The goal of this service ([Accounts Retrieval](https://github.com/ccdexplorer/ccdexplorer-accounts-retrieval)) is to have a daily log of all accounts existing on chain at the end of the day, with a defined set of properties for each account. 
 
 ## Accounts
-At the last block from the day, the node is queried using `GetAccountsList`. This returns a list of account addresses.
+The list of accounts is built from our own data, not from the node's account list. It is every address in an `account_creation` transaction in the `transactions` collection up to and including the day's last block, plus the 14 genesis accounts, which have no creation transaction and are listed in the code. For each address the node is then queried with `GetAccountInfo` at the day's last block. Addresses are shortened to their first 29 characters, so an alias and its account are one record.
 
 ## Properties
 The following list of properties is stored for each account:
@@ -53,6 +53,13 @@ The following list of properties is stored for each account:
 | pool_baking_commission          | 0.00999                                    |
 | delegation_target               |                                            |
 
+
+Further notes on the columns:
+
+- `staked_amount` is a validator's own stake for a validator, and the delegated amount for a delegator.
+- `delegation_target` is only filled for delegators: a validator id, or `passiveDelegation` for passive delegation. It is empty for validators.
+- `is_suspended` is filled for validators only.
+- Balances and stake are in CCD. The file is stored as `accounts.csv` in the repo, one commit per day, together with `plts.csv` for token balances.
 
 ## Where is this data used?
 The results are stored in the [Accounts](https://github.com/ccdexplorer/ccdexplorer-accounts) repo. This repo is used to compile a large variety of statistics.
