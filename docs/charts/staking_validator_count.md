@@ -9,7 +9,13 @@ those suspended, per day.
 |---|---|
 | Collection | `statistics`, type `statistics_network_summary` |
 | Fields | `validator_count`, `suspended_count` |
-| Chain call | `GetTokenomicsInfo` at each day's final block |
+| Input | the day's snapshot of every account, taken at the day's last block |
+
+`validator_count` is the number of accounts in the snapshot that have a
+validator id, and `suspended_count` is the number of those whose suspended flag
+is set. Neither field comes from `GetTokenomicsInfo`. That call is made for the
+same document, but only for the protocol version and the reward account
+balances.
 
 `suspended_count` was introduced in March 2025. Documents written before then
 do not carry the field; it is read as zero, so the active count equals the

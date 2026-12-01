@@ -9,8 +9,8 @@ Accounts on the chain, and the number created each day.
 | Collection | `statistics`, type `statistics_network_summary` |
 | Field | `account_count` |
 
-A running total of accounts in existence at each day's final block. The chart
-draws two series from this one field.
+A running total: the number of accounts in the day's snapshot of every account,
+taken at the day's last block. The chart draws two series from this one field.
 
 ## Calculation
 

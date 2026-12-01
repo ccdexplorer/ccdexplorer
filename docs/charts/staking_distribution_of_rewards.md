@@ -9,9 +9,11 @@ Staking rewards paid out, split by recipient type, per day.
 | Collection | `statistics`, type `statistics_daily_payday` |
 | Fields | `total_rewards_validators`, `total_rewards_pool_delegators`, `total_rewards_passive_delegators` |
 
-Amounts are in CCD and cover the paydays occurring on that day. Rewards are
-distributed per payday rather than per block, so a day's figure is the sum of
-the paydays it contained.
+Amounts are in CCD. Rewards are distributed per payday rather than per block,
+and one document is stored per payday, under the payday's date. A payday comes
+about once every 24 hours, so a day normally has one. The three fields are the
+rewards paid that payday to validators, to delegators of validator pools, and to
+passive delegators. Their sum is also stored, as `total_rewards`.
 
 ## Aggregation
 

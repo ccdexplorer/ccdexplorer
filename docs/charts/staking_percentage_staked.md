@@ -9,13 +9,21 @@ Share of the total CCD supply that is staked, per day.
 | Collection | `statistics`, type `statistics_ccd_classified` |
 | Fields | `staked`, `total_supply` |
 
-Both figures are in CCD and describe the state at each day's final block.
-`staked` covers validator stake and delegated stake together.
+Both figures are in CCD and are taken from the day's snapshot of every account,
+at the day's last block.
+
+- `total_supply` is the sum of every account's balance.
+- `staked` is the **validators' own stake only**. The job adds up the staked
+  amount of every account that has one, validators and delegators alike, and
+  subtracts the stake that delegators have delegated. Delegated stake is stored
+  separately, as `delegated`, and is **not** in `staked`.
+
+The percentage therefore leaves out CCD that is staked through delegation.
 
 ## Calculation
 
 ```
-percentage = staked / total_supply × 100
+percentage = staked / total_supply × 100      staked = validators' own stake
 ```
 
 The ratio is taken after aggregation, not before: for a weekly point it is the

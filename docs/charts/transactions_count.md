@@ -24,8 +24,11 @@ The five categories are sums of the underlying types:
 | Staking | `baker_configured`, `baker_added`, `baker_removed`, `baker_keys_updated`, `baker_restake_earnings_updated`, `baker_stake_updated`, `delegation_configured` |
 | Data | `data_registered` |
 
-Types outside these five — chain updates, for instance — are not drawn. The
-stack is therefore account transactions by category, not all transactions.
+Types outside these five — chain updates, for instance — are not drawn. A
+transaction that was rejected is counted under its reject reason, such as
+`amount_too_large`, not under the type it tried to be, so rejected transactions
+are not drawn either. The stack is therefore successful account transactions by
+category, not all transactions.
 
 What each underlying type records is described in
 [Transactions by Type/Contents](../projects/timed_services/transactions_by_type_contents.md).

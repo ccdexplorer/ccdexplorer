@@ -10,8 +10,14 @@ per day.
 | Collection | `statistics`, type `statistics_daily_limits` |
 | Fields | `amount_to_make_top_100`, `amount_to_make_top_250` |
 
-The balance of the hundredth and two hundred and fiftieth largest account,
-ranked at each day's final block. Amounts are in CCD.
+## Calculation
+
+Each day's snapshot of accounts is sorted by `total_balance`, largest first.
+`amount_to_make_top_100` is the balance of the **101st** account in that order,
+and `amount_to_make_top_250` that of the **251st**. They are the amounts an
+account has to exceed to rank among the top 100 and the top 250. If the
+snapshot holds no more accounts than the cut-off, the value is stored as zero.
+Amounts are in CCD.
 
 ## Aggregation
 

@@ -9,8 +9,16 @@ Mean stake held by a delegating account, in CCD, per day.
 | Collection | `statistics`, type `statistics_classified_pools` |
 | Field | `delegator_avg_stake` |
 
-Computed upstream as total delegated stake divided by the number of
-delegators. Stored in CCD; no conversion is applied at render time.
+## Calculation
+
+```
+average delegator stake = mean of the staked amount over every account
+                          that has a delegation target
+```
+
+The mean is taken over the day's snapshot of accounts, and passive delegators
+are in it. It is an average per delegating account, not per pool. Stored in
+CCD; no conversion is applied at render time.
 
 ## Aggregation
 

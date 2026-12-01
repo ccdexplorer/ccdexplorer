@@ -49,6 +49,8 @@ nav:
         - Percentage staked: charts/staking_percentage_staked.md
         - Reward distribution: charts/staking_distribution_of_rewards.md
         - Restaked rewards: charts/staking_restaked_rewards.md
+        - Stake in cooldown: charts/cooldowns.md
+        - Cooldown schedule: charts/cooldown_schedule.md
       - Exchanges:
         - CCD on exchanges: charts/ccd_on_exchanges.md
         - Exchange wallets: charts/exchange_wallets.md

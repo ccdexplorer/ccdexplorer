@@ -14,6 +14,17 @@ Three series: native accounts, smart contracts, and CIS-5 public keys. The
 `public_key` field appears only in documents from after CIS-5 wallets existed
 and is absent earlier.
 
+## Calculation
+
+For each day, week or month the job takes every address impacted by a
+transaction in that period's blocks and counts the **distinct** ones. Rewards
+paid to accounts are not counted: effects of type "Account Reward" are left out,
+so an account that only received staking rewards is not active.
+
+The category is decided by the length of the canonical address: shorter than 29
+characters is a smart contract, 29 to 63 is a native account, and exactly 64 is a
+CIS-5 public key. Weeks run Monday to Sunday and months are calendar months.
+
 ## Aggregation
 
 This chart does not aggregate. A distinct count cannot be derived from
@@ -35,5 +46,5 @@ account may be an exchange serving many.
 
 | | |
 |---|---|
-| Producer | Dagster, three assets writing one document per period |
+| Producer | Dagster `unique_addresses` asset, partitioned by date and grouping (daily, weekly, monthly) |
 | Frequency | one document per day, per week and per month |

@@ -15,7 +15,7 @@
 ## Execution model
 - Jobs are typically scheduled multiple times per day (hourly or every few hours) depending on their SLA.
 - Each asset communicates with MongoDB (and, when needed, Redis or external APIs) and updates helper documents such as
-  `heartbeat_last_block_processed_transactions_types_count` to signal progress.
+  `heartbeat_last_block_processed_impacted_addresses_all_top_list` to signal progress.
 - Alerts are routed through `Tooter`, ensuring operational visibility across the fleet.
 
 ## Deployment

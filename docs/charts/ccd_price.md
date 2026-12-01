@@ -24,7 +24,7 @@ others are reached from it.
 ## CCD price
 
 The chain's own CCD/EUR rate over the last 24 hours, 90 days or year,
-converted to USD and closed on the current spot price.
+converted to USD.
 
 | | |
 |---|---|
@@ -35,6 +35,14 @@ This is the rate the chain uses to price transaction fees, not a market feed.
 It tracks the market closely. It is the only complete intraday history of the
 CCD price held by ccdexplorer: the daily job records one point per day, taken
 shortly after midnight.
+
+Over 24 hours the chart shows each rate update, about one every half hour. Over
+a period longer than a week, which covers the 90 day and one year views, it
+shows one value per day from the daily statistics, closed with the newest rate
+update because the daily job only writes a day once it is over. Prices are in
+euros on chain and converted to USD at the most recent daily euro rate; the
+spot price used for the headline figure comes from the spot job and differs a
+little from the chain's rate.
 
 The same parameter, applied to the cost of a transfer, produces
 [Fee stabilization](fee_stabilization.md).

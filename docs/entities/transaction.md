@@ -42,7 +42,7 @@ Update transactions are performed by the chain itself. The following payloads ar
 
 ## Augmentations performed by CCDExplorer
 - [`ms_events_and_impacts`](../projects/every_block/events_and_impacted.md) adds `impacted_addresses`, including canonical address references for alias-safe queries.
-- [`ms_indexers`](../projects/every_block/indexers.md) fans out transactions into specialized collections (`transactions_transfer`, `transactions_contracts`, etc.) for fast explorer lookups.
+- [`ms_indexers`](../projects/every_block/indexers.md) extracts what the explorer needs from each block into dedicated collections: `involved_accounts_transfer` for the accounts involved in transfers, `special_events` for each block's special events, and `validator_logs`.
 - [`ms_token_accounting`](../projects/every_block/token_accounting.md) reads `logged_events` emitted by `contract_update_issued` transactions to update token ledgers.
 
 ## How is a transaction stored in the system?
