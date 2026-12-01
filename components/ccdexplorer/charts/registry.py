@@ -359,6 +359,7 @@ COOLDOWNS = ChartSpec(
     chain_start=COOLDOWNS_START,
     has_page=True,
     has_image=True,
+    docs_path="charts/cooldowns/",
 )
 
 COOLDOWN_SCHEDULE = ChartSpec(
@@ -396,6 +397,7 @@ COOLDOWN_SCHEDULE = ChartSpec(
     chain_start=COOLDOWNS_START,
     has_page=True,
     has_image=True,
+    docs_path="charts/cooldown_schedule/",
 )
 
 PLT_TVL = ChartSpec(

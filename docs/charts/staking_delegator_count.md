@@ -7,10 +7,16 @@ Accounts delegating stake to a validator pool, per day.
 | | |
 |---|---|
 | Collection | `statistics`, type `statistics_classified_pools` |
-| Field | `delegator_count` |
+| Fields | `delegator_count`, `passive_delegator_count` |
 
-Counts delegations to validator pools. Passive delegation is held separately
-and is not included.
+Two lines. **All delegators** is every account that has a delegation target in
+that day's snapshot of accounts, which includes accounts delegating to the
+passive pool. **Passive (of those)** is how many of them delegate passively,
+read from the node at the day's final block. The passive line is part of the
+first, not beside it: the delegators in validator pools are the difference.
+
+`passive_delegator_count` is absent from days written before it was recorded,
+and those days draw only the first line.
 
 ## Aggregation
 
