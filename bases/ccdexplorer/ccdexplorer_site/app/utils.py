@@ -1890,6 +1890,14 @@ def decode_memo(hex: str):
     return raw
 
 
+#: A payment receipt reference in the x402 protocol, which is what a memo of
+#: this shape carries. All of it or none of it: a memo that merely mentions
+#: x402r is somebody's free text.
+X402_RECEIPT = re.compile(r"x402r:[0-9a-f]{64}")
+
+X402_EXPLAINER_URL = "https://www.concordium.com/article/x402-explained-agentic-payments-identity"
+
+
 def memo_for_display(memo_hex: str | None) -> str | None:
     """The memo line as the transaction page prints it, or None without one.
 
@@ -1899,7 +1907,13 @@ def memo_for_display(memo_hex: str | None) -> str | None:
     """
     if not memo_hex:
         return None
-    return f"Memo: {_as_text(decode_memo(memo_hex))}"
+    decoded = decode_memo(memo_hex)
+    if isinstance(decoded, str) and X402_RECEIPT.fullmatch(decoded):
+        # The only markup that is not escaped text, and none of it is the
+        # sender's: the url is ours, and what follows the prefix has just been
+        # matched as 64 hex characters.
+        return f'Memo: <a href="{X402_EXPLAINER_URL}" target="_blank" rel="noopener">x402r</a>:{decoded[6:]}'
+    return f"Memo: {_as_text(decoded)}"
 
 
 def _as_text(value) -> str:
