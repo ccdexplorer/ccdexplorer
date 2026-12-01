@@ -41,3 +41,16 @@ def test_only_one_layer_is_unwrapped():
     memo = cbor2.dumps(cbor2.CBORTag(24, inner)).hex()
 
     assert decode_memo(memo) == cbor2.CBORTag(24, cbor2.dumps("deep"))
+
+
+def test_a_cbor2_without_the_c_extension_still_unwraps(monkeypatch):
+    """The pure-python cbor2 has no break_marker, and the site runs on it.
+
+    The guard against a lone 0xff reached for cbor2.break_marker, raised
+    AttributeError there, and decode_memo swallowed it and fell back to the
+    ASCII tail -- so the live page read "XHxFx402r:..." instead of the text.
+    The tests passed because the machine they ran on has the C extension.
+    """
+    monkeypatch.delattr(cbor2, "break_marker", raising=False)
+
+    assert decode_memo(_wrapped(RECEIPT)) == RECEIPT
