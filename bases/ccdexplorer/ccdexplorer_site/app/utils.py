@@ -1841,12 +1841,30 @@ def decode_registered_data(hex: str) -> dict | None:
     return json_safe(decoded)
 
 
+def _unwrap_embedded_cbor(value):
+    """CBOR tag 24 means "these bytes are another CBOR item"; open it once.
+
+    Printed as it comes, the memo is the repr of the wrapper. Only one layer,
+    and only if the inside decodes: a memo is a stranger's bytes, so anything
+    else is returned as it was.
+    """
+    if isinstance(value, cbor2.CBORTag) and value.tag == 24 and isinstance(value.value, bytes):
+        try:
+            inner = cbor2.loads(value.value)
+        except Exception:  # noqa: BLE001 -- arbitrary on-chain bytes
+            return value
+        # a lone 0xff does not raise: cbor2 hands back its break sentinel
+        if inner is not cbor2.break_marker:
+            return inner
+    return value
+
+
 def decode_memo(hex: str):
     raw = bytes.fromhex(hex)
 
     # 1. Try CBOR
     try:
-        return cbor2.loads(raw)
+        return _unwrap_embedded_cbor(cbor2.loads(raw))
     except Exception:
         pass
 
