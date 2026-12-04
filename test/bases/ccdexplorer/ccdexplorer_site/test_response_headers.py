@@ -37,12 +37,13 @@ def test_the_browser_is_told_not_to_guess_content_types(response):
     assert response.headers["x-content-type-options"] == "nosniff"
 
 
-def test_the_referrer_stops_at_the_origin_across_sites(response):
-    assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+def test_no_referrer_leaves_the_site(response):
+    assert response.headers["referrer-policy"] == "same-origin"
 
 
 @pytest.mark.parametrize(
-    "directive", ["frame-ancestors 'self'", "object-src 'none'", "base-uri 'self'"]
+    "directive",
+    ["frame-ancestors 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'"],
 )
 def test_the_policy_carries_the_directives_nothing_depends_on(response, directive):
     policy = [d.strip() for d in response.headers["content-security-policy"].split(";")]

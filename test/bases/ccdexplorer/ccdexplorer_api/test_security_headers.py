@@ -70,3 +70,15 @@ async def test_the_real_app_sends_them_even_when_it_refuses(monkeypatch):
         r = await c.get("/v2/mainnet/block/last_final")  # no key: refused
     assert r.status_code in (401, 403, 429)
     assert r.headers["x-content-type-options"] == "nosniff"
+
+
+async def test_the_old_framing_header_is_stated_beside_the_csp_one():
+    async with _client() as c:
+        r = await c.get("/plain")
+    assert r.headers["x-frame-options"] == "SAMEORIGIN"
+
+
+async def test_forms_can_only_submit_to_the_api_itself():
+    async with _client() as c:
+        r = await c.get("/plain")
+    assert "form-action 'self'" in r.headers["content-security-policy"]

@@ -15,7 +15,10 @@ from starlette.datastructures import MutableHeaders
 API_SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": (
+        "object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+    ),
     # A year, and no includeSubDomains or preload: those make a promise on
     # behalf of hostnames this app does not own.
     "Strict-Transport-Security": "max-age=31536000",
