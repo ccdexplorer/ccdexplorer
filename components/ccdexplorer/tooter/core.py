@@ -107,6 +107,13 @@ def _clock(text: str) -> dt.time:
     return dt.time(hour, minute)
 
 
+#: Apprise gives up on Telegram after 4s connecting and 4s reading by default,
+#: then answers 424 "connection error" -- for a message Telegram may already
+#: have accepted. Longer, so that happens to fewer sends. `rto`/`cto` are
+#: apprise's own URL arguments (checked against 2.1.0: 4.0/4.0 without them).
+TELEGRAM_SOCKET_ARGS = "?rto=15&cto=5"
+
+
 class RelayStatus(int):
     """The status apprise answered with, and what it said when it refused.
 
@@ -329,7 +336,7 @@ Please visit your <a href='https://ccdexplorer.io/settings/user/overview'>accoun
         chat_id = ADMIN_CHAT_ID if channel == TooterChannel.NOTIFIER else chat_id
 
         payload = {
-            "urls": f"tgram://{API_TO_USE}/{chat_id}",
+            "urls": f"tgram://{API_TO_USE}/{chat_id}{TELEGRAM_SOCKET_ARGS}",
             "title": for_telegram(f"{title}<br/>"),
             "body": for_telegram(body),
             "format": "html",
@@ -354,7 +361,7 @@ Please visit your <a href='https://ccdexplorer.io/settings/user/overview'>accoun
         API_TO_USE = self.BOT_API_TOKEN if channel == TooterChannel.BOT else self.NOTIFIER_API_TOKEN
         chat_id = ADMIN_CHAT_ID if channel == TooterChannel.NOTIFIER else chat_id
         payload = {
-            "urls": f"tgram://{API_TO_USE}/{chat_id}",
+            "urls": f"tgram://{API_TO_USE}/{chat_id}{TELEGRAM_SOCKET_ARGS}",
             "title": for_telegram(f"{title}<br/>"),
             "body": for_telegram(body),
             "format": "html",

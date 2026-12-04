@@ -441,3 +441,90 @@ async def test_a_deactivated_recipient_is_a_strike():
         await bot_sender.send_to_telegram(self=None, telegram_chat_id=777, message_response=_msg())
 
         failure.assert_called_once()
+
+
+# --- a refusal that may have been delivered is not sent again -------------
+#
+# Apprise answers 424 "A connection error occurred sending Telegram:<chat>"
+# when its own 4-second socket timeout expires. That says apprise stopped
+# waiting, not that Telegram did not get the message. On 2026-12-04 chat
+# 285947021 got two copies of the block-validated notification for blocks
+# 55,150,849 and 55,151,101: each time the first send and the resend both came
+# back 424 "connection error", and both were delivered. A resend after that
+# answer is a duplicate far more often than it is a rescue.
+
+
+def _connection_error(chat: int = 777) -> RelayStatus:
+    return _refused(f"A connection error occurred sending Telegram:{chat} notification.")
+
+
+@pytest.mark.asyncio
+async def test_a_connection_error_is_not_sent_again():
+    with (
+        patch.object(bot_sender, "tooter") as mock_tooter,
+        patch.object(bot_sender, "retry_allowed", return_value=True),
+        patch.object(bot_sender, "record_telegram_failure"),
+        patch.object(bot_sender, "users_collection", MagicMock()),
+        patch.object(bot_sender.asyncio, "sleep", AsyncMock()),
+    ):
+        mock_tooter.async_relay = AsyncMock(return_value=_connection_error())
+
+        await bot_sender.send_to_telegram(self=None, telegram_chat_id=777, message_response=_msg())
+
+        assert mock_tooter.async_relay.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_timeout_is_not_sent_again():
+    with (
+        patch.object(bot_sender, "tooter") as mock_tooter,
+        patch.object(bot_sender, "retry_allowed", return_value=True),
+        patch.object(bot_sender, "users_collection", MagicMock()),
+        patch.object(bot_sender.asyncio, "sleep", AsyncMock()),
+    ):
+        mock_tooter.async_relay = AsyncMock(
+            return_value=_refused("Telegram:777 request timed out after 4.0s")
+        )
+
+        await bot_sender.send_to_telegram(self=None, telegram_chat_id=777, message_response=_msg())
+
+        assert mock_tooter.async_relay.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_telegram_really_made_is_still_sent_again():
+    """The retry exists for the 2026-11-09 payday message: refused, not
+    delivered. A reason that says nothing about a timeout keeps it."""
+    with (
+        patch.object(bot_sender, "tooter") as mock_tooter,
+        patch.object(bot_sender, "retry_allowed", return_value=True),
+        patch.object(bot_sender, "record_telegram_failure"),
+        patch.object(bot_sender, "record_telegram_success"),
+        patch.object(bot_sender, "users_collection", MagicMock()),
+        patch.object(bot_sender.asyncio, "sleep", AsyncMock()),
+    ):
+        mock_tooter.async_relay = AsyncMock(
+            side_effect=[_refused("Too Many Requests: retry after 1, error=429."), 200]
+        )
+
+        await bot_sender.send_to_telegram(self=None, telegram_chat_id=777, message_response=_msg())
+
+        assert mock_tooter.async_relay.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_connection_error_leaves_the_chat_uncounted():
+    """It says nothing about the recipient, so it must not push the chat
+    towards being switched off either."""
+    with (
+        patch.object(bot_sender, "tooter") as mock_tooter,
+        patch.object(bot_sender, "retry_allowed", return_value=True),
+        patch.object(bot_sender, "record_telegram_failure") as failure,
+        patch.object(bot_sender, "users_collection", MagicMock()),
+        patch.object(bot_sender.asyncio, "sleep", AsyncMock()),
+    ):
+        mock_tooter.async_relay = AsyncMock(return_value=_connection_error())
+
+        await bot_sender.send_to_telegram(self=None, telegram_chat_id=777, message_response=_msg())
+
+        failure.assert_not_called()
