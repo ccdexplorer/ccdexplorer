@@ -51,6 +51,32 @@ TELEGRAM_BLOCK_REASONS = (
 )
 
 
+# What apprise says when it gave up waiting rather than when Telegram refused.
+# Apprise's own socket timeout is 4s, so a Telegram that is merely slow to
+# answer produces "A connection error occurred sending Telegram:<chat>" and a
+# 424 -- for a message Telegram may already have delivered. Resending after one
+# of these is how chat 285947021 got two copies of the block-validated
+# notification for blocks 55,150,849 and 55,151,101 on 2026-12-04.
+TELEGRAM_UNCERTAIN_MARKERS = (
+    "connection error",
+    "timed out",
+    "timeout",
+)
+
+
+def delivery_is_uncertain(detail: str | None) -> bool:
+    """Whether a refused send may in fact have been delivered.
+
+    True only when apprise's reason says it stopped waiting. No reason is
+    false: it is what the resend has always done, and a body that could not be
+    read says nothing either way.
+    """
+    if not detail:
+        return False
+    lowered = detail.lower()
+    return any(marker in lowered for marker in TELEGRAM_UNCERTAIN_MARKERS)
+
+
 def refusal_is_a_block(detail: str | None) -> bool:
     """Whether apprise's reason for a refusal says the recipient is gone.
 

@@ -8,6 +8,7 @@ import asyncio
 from ccdexplorer.ccdexplorer_bot.notification_classes import MessageResponse
 from ccdexplorer.ccdexplorer_bot.telegram_delivery import (
     TELEGRAM_BLOCKED_STATUS,
+    delivery_is_uncertain,
     record_telegram_failure,
     record_telegram_success,
     refusal_is_a_block,
@@ -112,6 +113,8 @@ async def send_to_telegram(
 
     One retry, for a chat that was delivering as of its last send, after a
     pause -- back-to-back is how the message was refused in the first place.
+    Not when the refusal is apprise giving up waiting: that send may already
+    have arrived, and the resend is then a second copy.
     Only the verdict of the last attempt is recorded, so a chat that answers
     424 then 200 ends the message with a clean sheet and one that answers 424
     twice is one strike down, not two.
@@ -123,7 +126,14 @@ async def send_to_telegram(
         body=message_response.message_telegram,
         notifier_type=TooterType.INFO,
     )
-    if status != 200 and retry_allowed(telegram_chat_id):
+    # Not after "connection error": apprise stopped waiting, which does not
+    # mean Telegram did. A resend then is a duplicate far more often than a
+    # rescue (2026-12-04: two copies of the same block notification).
+    if (
+        status != 200
+        and not delivery_is_uncertain(getattr(status, "detail", None))
+        and retry_allowed(telegram_chat_id)
+    ):
         await asyncio.sleep(TELEGRAM_RETRY_DELAY_S)
         status = await tooter.async_relay(
             channel=TooterChannel.BOT,

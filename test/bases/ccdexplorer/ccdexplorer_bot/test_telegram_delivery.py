@@ -312,3 +312,39 @@ def test_a_chat_already_failing_is_not_retried():
     whole module exists to stop."""
     assert worth_retrying(1) is False
     assert worth_retrying(TELEGRAM_FAILURE_LIMIT - 1) is False
+
+
+# --- whether a refusal may have been delivered anyway ----------------------
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        "A connection error occurred sending Telegram:285947021 notification.",
+        "a CONNECTION ERROR occurred",
+        "Telegram:777 request timed out after 4.0s",
+        "ReadTimeout while sending",
+    ],
+)
+def test_these_refusals_may_have_been_delivered(detail):
+    from ccdexplorer.ccdexplorer_bot.telegram_delivery import delivery_is_uncertain
+
+    assert delivery_is_uncertain(detail) is True
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        None,
+        "",
+        "(no body)",
+        "Too Many Requests: retry after 1, error=429.",
+        "Forbidden: bot was blocked by the user, error=403.",
+    ],
+)
+def test_these_are_refusals_or_unknown(detail):
+    """No reason is not a reason to withhold the retry: it is what the retry
+    has always done, and an unreadable body says nothing either way."""
+    from ccdexplorer.ccdexplorer_bot.telegram_delivery import delivery_is_uncertain
+
+    assert delivery_is_uncertain(detail) is False

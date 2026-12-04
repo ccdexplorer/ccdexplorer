@@ -181,3 +181,16 @@ async def test_a_delivered_message_logs_nothing(capsys):
     await _relay(200, body="OK")
 
     assert capsys.readouterr().out == ""
+
+
+async def test_apprise_is_given_longer_than_four_seconds_to_hear_telegram():
+    """Apprise stops waiting for Telegram after 4s by default and then answers
+    424 "connection error" -- for a message Telegram may well have accepted.
+    That is what delivered the same notification twice on 2026-12-04: the
+    resend followed a send that had already arrived."""
+    _, posted = await _relay(200)
+
+    _path, payload, _headers = posted[0]
+    assert "rto=15" in payload["urls"]
+    assert "cto=5" in payload["urls"]
+    assert "7534089330" in payload["urls"]
