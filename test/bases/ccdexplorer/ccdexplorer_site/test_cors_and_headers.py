@@ -69,3 +69,18 @@ def test_the_origins_are_the_ones_that_were_there():
 def test_transport_security_is_stated():
     assert SECURITY_HEADERS["Strict-Transport-Security"].startswith("max-age=")
     assert "includeSubDomains" not in SECURITY_HEADERS["Strict-Transport-Security"]
+
+
+def test_the_referrer_is_sent_only_within_the_site():
+    # strict-origin-when-cross-origin is the browsers' default, and internet.nl
+    # flags it: it still tells every outbound link which site it came from.
+    assert SECURITY_HEADERS["Referrer-Policy"] == "same-origin"
+
+
+def test_the_old_framing_header_is_stated_beside_the_csp_one():
+    assert SECURITY_HEADERS["X-Frame-Options"] == "SAMEORIGIN"
+    assert "frame-ancestors 'self'" in SECURITY_HEADERS["Content-Security-Policy"]
+
+
+def test_forms_can_only_submit_to_the_site_itself():
+    assert "form-action 'self'" in SECURITY_HEADERS["Content-Security-Policy"]

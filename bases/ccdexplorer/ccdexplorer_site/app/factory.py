@@ -261,8 +261,14 @@ def _classify_client(request: HTTPRequest) -> tuple[str, str]:
 #:
 #: * nosniff -- a response is the type it says it is, never a script because
 #:   it happens to look like one.
-#: * the referrer policy is the browsers' own default, stated so that it does
-#:   not depend on which browser is asking.
+#: * the referrer policy sends one only within the site. The browsers' default
+#:   (strict-origin-when-cross-origin) still tells every outbound link which
+#:   site it came from; nothing here reads a Referer.
+#: * X-Frame-Options says what frame-ancestors says, for the browsers and
+#:   scanners that only look for the older header.
+#: * form-action: every form submits to its own origin, and redirects after a
+#:   submit stay there too, so a form injected into a page cannot post
+#:   somewhere else.
 #: * frame-ancestors: no other origin gets to draw this site inside itself
 #:   and put its own buttons over ours. Nothing embeds the site.
 #: * object-src and base-uri: no plugin content, and no <base> to repoint
@@ -274,8 +280,11 @@ def _classify_client(request: HTTPRequest) -> tuple[str, str]:
 #: exactly what such a policy exists to stop. It wants nonces first.
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Content-Security-Policy": "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+    "Referrer-Policy": "same-origin",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": (
+        "object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+    ),
     # A year, no includeSubDomains or preload: those promise on behalf of
     # hostnames this app does not own. Browsers ignore it over plain http.
     "Strict-Transport-Security": "max-age=31536000",
