@@ -11,12 +11,14 @@ mismatch, so the one line that would have said so was thrown away.
 
 import io
 import os
+import subprocess
 import tarfile
 from types import SimpleNamespace
 
 import pytest
 
 from ccdexplorer.domain.generic import NET
+from ccdexplorer.ms_modules.subscriber import module as module_under_test
 from ccdexplorer.ms_modules.subscriber.module import (
     Module,
     cargo_concordium_for,
@@ -63,12 +65,7 @@ class _Client:
             f.write(b"module")
 
 
-class _Response:
-    def __init__(self, content: bytes):
-        self.content = content
-
-    def raise_for_status(self):
-        pass
+CHUNK = 1024 * 1024
 
 
 @pytest.fixture
@@ -84,37 +81,86 @@ def world(tmp_path, monkeypatch):
             "Hash of the archive: abc\n"
             "Link to source code: https://example.test/src.tar\n"
         ),
+        build_info_timeout=False,
         verify_returncode=0,
         verify_stderr="Source and module match.\n",
+        verify_timeout=False,
         tarball=_tar_with("pkg-0.1.0/src/lib.rs"),
+        endless=False,
+        chunks_served=0,
+        requested=[],
+        clients=[],
     )
 
     def fake_run(args, **kwargs):
         record = {
             "args": list(args),
             "cwd": kwargs.get("cwd"),
+            "timeout": kwargs.get("timeout"),
             "module_exists": None,
         }
+        calls.append(record)
         if "verify-build" in args:
             module_arg = args[args.index("--module") + 1]
             record["module_exists"] = os.path.exists(module_arg)
             record["module_arg"] = module_arg
-            calls.append(record)
+            if "--source" in args:
+                with open(args[args.index("--source") + 1], "rb") as f:
+                    record["source_content"] = f.read()
+            if state.verify_timeout:
+                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
             return SimpleNamespace(
                 returncode=state.verify_returncode, stderr=state.verify_stderr, stdout=""
             )
-        calls.append(record)
+        if state.build_info_timeout:
+            raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
         return SimpleNamespace(returncode=0, stderr=state.build_info, stdout="")
 
+    class _Stream:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+        async def aiter_bytes(self):
+            if state.endless:
+                # Far more than any cap, but finite so a missing cap fails
+                # the test instead of hanging it.
+                for _ in range(50):
+                    state.chunks_served += 1
+                    yield b"\0" * CHUNK
+                return
+            for start in range(0, len(state.tarball), CHUNK):
+                state.chunks_served += 1
+                yield state.tarball[start : start + CHUNK]
+
     class _Http:
-        async def get(self, url, follow_redirects=False):
-            return _Response(state.tarball)
+        def __init__(self, **_kwargs):
+            self.closed = False
+            state.clients.append(self)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            self.closed = True
+            return False
+
+        def stream(self, method, url, **_kwargs):
+            state.requested.append(url)
+            return _Stream()
 
     monkeypatch.setattr("ccdexplorer.ms_modules.subscriber.module.subprocess.run", fake_run)
-    monkeypatch.setattr(
-        "ccdexplorer.ms_modules.subscriber.module.httpx.AsyncClient", lambda: _Http()
-    )
+    monkeypatch.setattr("ccdexplorer.ms_modules.subscriber.module.httpx.AsyncClient", _Http)
     return state
+
+
+def _verify_calls(world) -> list[dict]:
+    return [c for c in world.calls if "verify-build" in c["args"]]
 
 
 async def _verify(world) -> list:
@@ -258,3 +304,147 @@ def test_another_error_is_cargos_last_error_not_the_noise_before_it():
     assert explanation.startswith("Verification did not complete: Failed reading file")
     assert "unused variable" not in explanation
     assert "\n" not in explanation
+
+
+# --- whose image is built ----------------------------------------------------------
+
+
+async def test_an_image_that_is_not_concordiums_is_never_built(world):
+    """The build image is whatever the deployer embedded. Refused before the
+    source is even downloaded; the docker wrapper refuses it again."""
+    world.build_info = world.build_info.replace(WASM32V1_IMAGE, "attacker/miner:1")
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is False
+    assert verification.verification_status == "verified_failed"
+    assert "attacker/miner:1" in verification.explanation
+    assert verification.build_image_used == "attacker/miner:1"
+    assert _verify_calls(world) == []
+    assert world.requested == []
+
+
+async def test_concordiums_older_image_is_still_built(world):
+    world.build_info = world.build_info.replace(WASM32V1_IMAGE, OLD_IMAGE)
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is True
+    assert _verify_calls(world)[0]["args"][0] == "cargo-concordium"
+
+
+# --- nothing runs forever -------------------------------------------------------------
+
+
+async def test_neither_cargo_call_can_run_forever(world):
+    await _verify(world)
+
+    assert len(world.calls) == 2
+    assert all(c["timeout"] for c in world.calls)
+
+
+async def test_the_build_outlives_the_wrappers_own_timeout():
+    """The wrapper removes a stuck container when its timeout fires. cargo's
+    must fire later, or killing cargo would leave the container running."""
+    from ccdexplorer.ms_modules.verify_runtime import DEFAULT_TIMEOUT_S
+
+    assert module_under_test.VERIFY_BUILD_TIMEOUT_S > DEFAULT_TIMEOUT_S
+
+
+async def test_a_build_that_never_finishes_is_reported_as_such(world):
+    world.verify_timeout = True
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is False
+    assert verification.verification_status == "verified_failed"
+    assert "did not finish" in verification.explanation
+
+
+async def test_build_info_that_cannot_be_read_in_time_is_a_failure(world):
+    world.build_info_timeout = True
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is False
+    assert _verify_calls(world) == []
+
+
+# --- the archive is fetched once, within limits ---------------------------------------
+
+
+async def test_cargo_builds_the_archive_that_was_checked(world):
+    """Handed over with --source, so cargo does not download it a second
+    time -- possibly getting something else."""
+    await _verify(world)
+
+    (verify,) = _verify_calls(world)
+    assert verify["source_content"] == world.tarball
+
+
+async def test_an_oversized_archive_is_not_read_to_the_end(world):
+    """cargo-concordium refuses archives of 10 MiB and up, so nothing that
+    could be verified is lost by stopping there."""
+    world.endless = True
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is False
+    assert "too large" in verification.explanation
+    assert world.chunks_served <= 11
+    assert _verify_calls(world) == []
+
+
+async def test_the_http_client_is_closed(world):
+    await _verify(world)
+
+    assert world.clients
+    assert all(client.closed for client in world.clients)
+
+
+async def test_an_archive_that_unpacks_too_large_is_refused(world, monkeypatch):
+    monkeypatch.setattr(module_under_test, "MAX_UNPACKED_BYTES", 20)
+    world.tarball = _tar_with("pkg-0.1.0/src/lib.rs", "pkg-0.1.0/src/other.rs")
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is False
+    assert "too large" in verification.explanation
+    assert _verify_calls(world) == []
+
+
+async def test_an_archive_with_too_many_files_is_refused(world, monkeypatch):
+    monkeypatch.setattr(module_under_test, "MAX_ARCHIVE_MEMBERS", 2)
+    world.tarball = _tar_with("pkg-0.1.0/src/lib.rs", "pkg-0.1.0/a.rs", "pkg-0.1.0/b.rs")
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is False
+    assert "too many" in verification.explanation
+    assert _verify_calls(world) == []
+
+
+# --- nothing is left behind -------------------------------------------------------------
+
+
+async def test_nothing_is_left_behind_after_a_match(world, tmp_path):
+    await _verify(world)
+
+    assert list((tmp_path / "tmp").iterdir()) == []
+
+
+async def test_nothing_is_left_behind_after_a_failure(world, tmp_path):
+    world.verify_returncode = 1
+    world.verify_stderr = "Error: Compilation failed.\n"
+
+    await _verify(world)
+
+    assert list((tmp_path / "tmp").iterdir()) == []
+
+
+async def test_nothing_is_left_behind_when_the_build_hangs(world, tmp_path):
+    world.verify_timeout = True
+
+    await _verify(world)
+
+    assert list((tmp_path / "tmp").iterdir()) == []

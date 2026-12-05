@@ -22,7 +22,11 @@ WORKDIR /app
 # Copy prebuilt Concordium binaries from the base layer
 COPY --from=concordium /usr/local/bin/cargo* /usr/local/bin/
 COPY --from=concordium /usr/local/bin/concordium-client /usr/local/bin/
-COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+# The real docker CLI goes off PATH: verify-build runs whatever `docker` it
+# finds there with an image and build command from the module being verified,
+# so that name belongs to the wrapper (installed below), which sandboxes the
+# one command cargo sends and refuses everything else.
+COPY --from=dockercli /usr/local/bin/docker /usr/local/libexec/ccdexplorer/docker
 
 # cargo-concordium 5 verifies modules built for wasm32v1-none; the 4.x in the
 # tools image verifies the ones built before. Their build images are not
@@ -60,6 +64,7 @@ RUN mkdir -p /app/tmp /app/bin && chmod 777 /app/tmp
 # --- Entrypoint ---
 COPY projects/ms_modules/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
+COPY --chmod=755 projects/ms_modules/docker-wrapper.sh /usr/local/bin/docker
 
 USER root
 
