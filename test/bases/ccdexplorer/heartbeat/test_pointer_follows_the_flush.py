@@ -16,8 +16,10 @@ Now:
   for blocks of the main run (a special-purpose block can be anywhere);
 * a failed flush keeps its writes and tries again, alerting once a minute
   at most rather than on every half-second cycle;
-* a block that raises is retried, ahead of the blocks after it, for up to
-  BLOCK_RETRY_SECONDS; only then is it recorded and passed over, as before.
+* a block that raises holds everything back: it is retried, ahead of the
+  blocks after it, until it goes through, and the pointer never passes it.
+  The first failure is recorded and sent to the admin chat. A block that
+  cannot be stored is something to fix, not something to step over.
 """
 
 import datetime as dt
@@ -190,19 +192,72 @@ async def test_until_it_succeeds_the_pointer_stays_below_it(hb, monkeypatch):
     assert _pointer(hb) == START + 1
 
 
-async def test_a_block_that_keeps_failing_is_passed_over_after_the_retry_window(hb, monkeypatch):
-    hb.grpc_client.special_events_fail[START + 2] = 1000
-    await _cycle(hb)
-    monkeypatch.setattr(block_loop, "BLOCK_RETRY_SECONDS", 0)
-    monkeypatch.setattr(block_loop, "BLOCK_RETRY_INTERVAL_SECONDS", 0)
-    hb.retry_not_before = None
+class _Clock:
+    """block_loop's clock, moved on by hand."""
 
-    await _cycle(hb)
+    def __init__(self):
+        self.now_ = dt.datetime(2026, 12, 6, 12, tzinfo=dt.UTC)
+
+    def now(self, tz=None):
+        return self.now_
+
+    def advance(self, **delta):
+        self.now_ += dt.timedelta(**delta)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    fake = _Clock()
+    monkeypatch.setattr(
+        block_loop,
+        "dt",
+        SimpleNamespace(datetime=fake, timedelta=dt.timedelta, UTC=dt.UTC, timezone=dt.timezone),
+    )
+    return fake
+
+
+async def _stuck_for_a_day(hb, clock):
+    """Process and flush every hour for a day, past any retry interval.
+    (Fetching stays out of it: its own watchdog restarts heartbeat after two
+    minutes without progress, which is a restart, not a pass-over.)"""
+    await hb.get_finalized_blocks()
+    for _ in range(24):
+        await hb.process_blocks()
+        await hb.send_to_mongo()
+        clock.advance(hours=1)
+
+
+async def test_a_block_that_keeps_failing_holds_everything_back(hb, clock):
+    hb.grpc_client.special_events_fail[START + 2] = 10**6
+
+    await _stuck_for_a_day(hb, clock)
+
+    assert _pointer(hb) == START + 1
+    assert max(_stored_heights(hb)) == START + 1
+    assert [b.height for b in hb.finalized_block_infos_to_process] == [START + 2, START + 3]
+    assert hb.grpc_client.special_events_asked.count(START + 2) == 24
+
+
+async def test_a_stuck_block_is_recorded_and_alerted_once(hb, clock):
+    hb.grpc_client.special_events_fail[START + 2] = 10**6
+
+    await _stuck_for_a_day(hb, clock)
 
     failure = hb.db[Collections.helpers].find_one({"_id": f"block_failure_{START + 2}"})
     assert failure and "node hiccup" in failure["Exception"]
-    assert any(f"{START + 2:,.0f}" in alert for alert in hb.alerts)
+    stuck = [alert for alert in hb.alerts if f"{START + 2:,.0f}" in alert]
+    assert len(stuck) == 1
+
+
+async def test_once_it_goes_through_the_rest_follow(hb, clock):
+    hb.grpc_client.special_events_fail[START + 2] = 5
+
+    await _stuck_for_a_day(hb, clock)
+
     assert _pointer(hb) == START + 3
+    assert _stored_heights(hb)[-2:] == [START + 2, START + 3]
+    assert hb.db[Collections.helpers].find_one({"_id": f"block_failure_{START + 2}"}) is None
+    assert [a for a in hb.alerts if f"{START + 2:,.0f}" in a][-1].endswith("got past block 102.")
 
 
 async def test_a_special_purpose_block_never_moves_the_pointer(hb):
@@ -227,3 +282,18 @@ async def test_a_failing_block_waits_between_tries(hb):
 
     assert len(hb.grpc_client.special_events_asked) == asked
     assert _pointer(hb) == START + 1  # not tried again yet, so not past it either
+
+
+async def test_a_restart_while_stuck_does_not_alert_again(hb, clock):
+    """The watchdog restarts heartbeat after two minutes without progress; the
+    failure record from before the restart is what says it was already sent."""
+    hb.grpc_client.special_events_fail[START + 2] = 10**6
+    hb.db[Collections.helpers].insert_one(
+        {"_id": f"block_failure_{START + 2}", "height": START + 2, "Exception": "earlier"}
+    )
+
+    await _stuck_for_a_day(hb, clock)
+
+    assert not [alert for alert in hb.alerts if f"{START + 2:,.0f}" in alert]
+    failure = hb.db[Collections.helpers].find_one({"_id": f"block_failure_{START + 2}"})
+    assert "node hiccup" in failure["Exception"]

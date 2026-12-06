@@ -28,12 +28,10 @@ from rich.console import Console
 
 console = Console()
 
-#: How long a block that raises is retried, ahead of the blocks after it,
-#: before it is recorded as a block_failure and passed over. Long enough for a
-#: node hiccup or a Mongo election (~12 s) to pass.
-BLOCK_RETRY_SECONDS = 60
-#: And how long between tries: each try fetches the batch's special events
-#: again, and a catching-up batch is up to MAX_BLOCKS_PER_RUN blocks.
+#: A block that raises holds everything back: it is retried, ahead of the
+#: blocks after it, until it goes through, and the pointer never passes it.
+#: This is how long between tries -- each one fetches the batch's special
+#: events again, and a catching-up batch is up to MAX_BLOCKS_PER_RUN blocks.
 BLOCK_RETRY_INTERVAL_SECONDS = 5
 
 
@@ -87,34 +85,48 @@ class BlockLoop(_block_processing):
                     # Stays in the special-purpose list, so it is tried again.
                     self.log_error_in_mongo(e, current_block_to_process)  # type: ignore
                     continue
-                failing_since = self._first_failure.setdefault(height, dt.datetime.now(dt.UTC))
-                failing_for = (dt.datetime.now(dt.UTC) - failing_since).total_seconds()
-                if failing_for < BLOCK_RETRY_SECONDS:
-                    # Undo what it queued and try it again next cycle, ahead
-                    # of the blocks after it, so the pointer cannot pass it.
-                    for q, mark in marks.items():
-                        del self.queues[q][mark:]
-                    block_list.insert(0, current_block_to_process)
-                    self.retry_not_before = dt.datetime.now(dt.UTC) + dt.timedelta(
-                        seconds=BLOCK_RETRY_INTERVAL_SECONDS
+                # Undo what it queued and try it again next cycle, ahead of
+                # the blocks after it: nothing gets past a block that fails.
+                for q, mark in marks.items():
+                    del self.queues[q][mark:]
+                block_list.insert(0, current_block_to_process)
+                self.retry_not_before = dt.datetime.now(dt.UTC) + dt.timedelta(
+                    seconds=BLOCK_RETRY_INTERVAL_SECONDS
+                )
+                console.log(f"Block {height:,.0f} failed, retrying: {type(e).__name__}: {e}")
+                if height not in self._first_failure:
+                    self._first_failure[height] = dt.datetime.now(dt.UTC)
+                    # Recorded already if this process was restarted while
+                    # stuck (the watchdog does that after two minutes), and
+                    # then the admin chat has heard about it.
+                    already_stuck = (
+                        self.db[Collections.helpers].find_one({"_id": f"block_failure_{height}"})
+                        is not None
                     )
-                    console.log(f"Block {height:,.0f} failed, retrying: {type(e).__name__}: {e}")
-                    break
-                # Passed over, as every failing block used to be at once.
-                del self._first_failure[height]
-                self.log_error_in_mongo(e, current_block_to_process)  # type: ignore
+                    self.log_error_in_mongo(e, current_block_to_process)  # type: ignore
+                    if not already_stuck:
+                        self.tooter.relay(
+                            channel=TooterChannel.NOTIFIER,
+                            title="",
+                            chat_id=int(ADMIN_CHAT_ID),  # type: ignore
+                            body=(
+                                f"Heartbeat on {self.net} is stuck on block {height:,.0f} and "
+                                f"retries it every {BLOCK_RETRY_INTERVAL_SECONDS}s: "
+                                f"{type(e).__name__}: {e}"
+                            ),
+                            notifier_type=TooterType.REQUESTS_ERROR,
+                        )
+                break
+            if self._first_failure.pop(height, None) is not None:
+                # Recorded only while it is stuck.
+                self.db[Collections.helpers].delete_one({"_id": f"block_failure_{height}"})
                 self.tooter.relay(
                     channel=TooterChannel.NOTIFIER,
                     title="",
                     chat_id=int(ADMIN_CHAT_ID),  # type: ignore
-                    body=(
-                        f"Heartbeat on {self.net} passed over block {height:,.0f} after "
-                        f"{BLOCK_RETRY_SECONDS}s of failures: {type(e).__name__}: {e}"
-                    ),
+                    body=f"Heartbeat on {self.net} got past block {height:,.0f}.",
                     notifier_type=TooterType.REQUESTS_ERROR,
                 )
-            else:
-                self._first_failure.pop(height, None)
             last_processed = current_block_to_process
         duration = dt.datetime.now() - start
         console.log(
