@@ -18,6 +18,10 @@ from ccdexplorer.grpc_client.protocol_level_tokens_pb2 import *
 from ccdexplorer.grpc_client.types_pb2 import *
 from ccdexplorer.grpc_client.CCD_Types import *
 
+#: Where a Timestamp past year 9999 is held. A day short of datetime.max, so
+#: showing it in a timezone east of UTC cannot overflow.
+LATEST_DATETIME = dt.datetime(9999, 12, 31, tzinfo=timezone.utc)
+
 
 def assert_oneof_covered(descriptor, oneof_name: str, handled) -> None:
     """Fail at import time if a oneof has an arm nothing converts.
@@ -336,7 +340,12 @@ class Mixin(Protocol):
             # A zero here means the field was never set -- Timestamp is a
             # message, so the node omits it rather than sending the epoch.
             if value.value:
-                return dt.datetime.fromtimestamp(value.value / 1_000, tz=timezone.utc)
+                # Sender-chosen in places (a scheduled release), and a u64:
+                # past year 9999 fromtimestamp raises, which lost the block.
+                try:
+                    return dt.datetime.fromtimestamp(value.value / 1_000, tz=timezone.utc)
+                except (ValueError, OverflowError, OSError):
+                    return LATEST_DATETIME
 
         elif type(value) is DelegatorId:
             return value.id.value
