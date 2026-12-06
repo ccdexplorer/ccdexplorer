@@ -81,7 +81,12 @@ def verify_password(plaintext: str, hashed: str):
         hashed: The password as stored in the db
 
     Returns:
-        True if the passwords match
+        True if the passwords match. False, not an exception, for a password
+        bcrypt refuses (a NUL byte, more than 4096 characters): it cannot be
+        the right one, and the exception was an unhandled 500 an outsider
+        could trigger for any account, with the user document in its frames.
     """
-
-    return pwd_context.verify(plaintext, hashed)
+    try:
+        return pwd_context.verify(plaintext, hashed)
+    except ValueError:
+        return False

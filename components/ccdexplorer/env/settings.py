@@ -1,4 +1,5 @@
 import os
+import json
 import re
 import sys
 import ast
@@ -298,12 +299,77 @@ def _scrub_any(node):
     return node
 
 
+#: A header or field whose value is a secret: the whole name, or its last
+#: `_`/`-`/`.`-separated part. So x-ccdexplorer-key, session_token and
+#: current_password are masked, and token_id and token_address are not.
+_SECRET_NAME = re.compile(
+    r"(?i)(?:^|[_\-.])(?:token|password|passwd|secret|key|apikey|code|cookie|authorization|session)$"
+)
+
+
+def _mask_named(node):
+    """Every value under a secret-looking name masked, at any depth."""
+    if isinstance(node, dict):
+        return {
+            k: (_MASK if isinstance(k, str) and _SECRET_NAME.search(k) else _mask_named(v))
+            for k, v in node.items()
+        }
+    if isinstance(node, list):
+        # Headers sometimes come as [name, value] pairs.
+        if len(node) == 2 and isinstance(node[0], str) and _SECRET_NAME.search(node[0]):
+            return [node[0], _MASK]
+        return [_mask_named(v) for v in node]
+    return node
+
+
+def _mask_body(data):
+    """A request body, as a dict, json text or a form, with secrets masked."""
+    if isinstance(data, str):
+        try:
+            parsed = json.loads(data)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, (dict, list)):
+            return _mask_named(parsed)
+        if "=" in data:
+            pairs = []
+            for pair in data.split("&"):
+                name, sep, _ = pair.partition("=")
+                pairs.append(f"{name}={_MASK}" if sep and _SECRET_NAME.search(name) else pair)
+            return "&".join(pairs)
+        return data
+    return _mask_named(data)
+
+
+def _drop_frame_vars(node) -> None:
+    """Remove the local variables from every stack frame in place.
+
+    A frame's locals are whatever the code held -- a user document with its
+    token, a notifier call with the bot token in its url -- and no name-based
+    mask can find a secret inside a repr. The frames themselves stay.
+    """
+    if isinstance(node, dict):
+        frames = node.get("frames")
+        if isinstance(frames, list):
+            for frame in frames:
+                if isinstance(frame, dict):
+                    frame.pop("vars", None)
+        for value in node.values():
+            _drop_frame_vars(value)
+    elif isinstance(node, list):
+        for value in node:
+            _drop_frame_vars(value)
+
+
 def scrub_sentry_event(event, hint):
-    """before_send / before_send_transaction: secrets out of urls, everywhere.
+    """before_send / before_send_transaction: secrets out of what is sent.
 
     Walks the places a url ends up -- the request, every span, breadcrumbs and
     the trace context -- rather than naming fields, so a span attribute added
-    by a later SDK version is covered too.
+    by a later SDK version is covered too. Headers, bodies, extra data and
+    contexts are masked by name as well: the internal key travels in a
+    header and session tokens and passwords in json bodies, none of them in
+    a url. Stack frames lose their local variables.
     """
     request = event.get("request")
     if isinstance(request, dict):
@@ -311,8 +377,20 @@ def scrub_sentry_event(event, hint):
         query = scrubbed.get("query_string")
         if isinstance(query, str):
             scrubbed["query_string"] = _mask_query(_UUID.sub(_MASK, query))
+        if "headers" in scrubbed:
+            scrubbed["headers"] = _mask_named(scrubbed["headers"])
+        if "data" in scrubbed:
+            scrubbed["data"] = _mask_body(scrubbed["data"])
+        if "cookies" in scrubbed:
+            scrubbed["cookies"] = _MASK
         event["request"] = scrubbed
     for part in ("spans", "breadcrumbs", "contexts", "extra", "tags"):
         if part in event:
             event[part] = _scrub_any(event[part])
+    for part in ("contexts", "extra", "tags"):
+        if part in event:
+            event[part] = _mask_named(event[part])
+    for part in ("exception", "threads"):
+        if part in event:
+            _drop_frame_vars(event[part])
     return event

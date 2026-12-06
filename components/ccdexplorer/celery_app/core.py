@@ -6,7 +6,7 @@ import re
 from typing import Literal, Optional
 
 import sentry_sdk
-from ccdexplorer.env import REDIS_URL, RUN_ON_NET, sentry_dsn_from_env
+from ccdexplorer.env import REDIS_URL, RUN_ON_NET, scrub_sentry_event, sentry_dsn_from_env
 from ccdexplorer.mongodb import Collections, MongoDB
 from celery import Celery
 from pydantic import BaseModel, ConfigDict, Field
@@ -96,21 +96,21 @@ def dagster_fingerprint(message: str | None) -> list[str] | None:
 
 
 def _before_send(event, hint):
-    """Regroup Dagster's per-run log events before they leave."""
+    """Regroup Dagster's per-run log events, then scrub, before they leave."""
     message = (event.get("logentry") or {}).get("formatted") or event.get("message")
     fingerprint = dagster_fingerprint(message)
     if fingerprint:
         event["fingerprint"] = fingerprint
-    return event
+    return scrub_sentry_event(event, hint)
 
 
 sentry_sdk.init(
     # From the environment, not from source: this file is in a public repo, and
     # a DSN written here let any copy of the code report into the project.
     dsn=sentry_dsn_from_env("SENTRY_DSN_CELERY"),
-    # Add data like request headers and IP for users,
-    # see https://docs.sentry.io/platforms/python/data-management/data-collected/ for more info
-    send_default_pii=True,
+    # No send_default_pii: these workers send mail and Telegram messages with
+    # the bot token and the mail password in hand, and the default would add
+    # headers, user data and more of what a frame holds.
     before_send=_before_send,
 )
 
