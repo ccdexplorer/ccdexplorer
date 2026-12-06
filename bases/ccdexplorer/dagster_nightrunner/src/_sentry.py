@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import dagster as dg
 import sentry_sdk
-from ccdexplorer.env import environment, sentry_dsn
+from ccdexplorer.env import environment, scrub_sentry_event, sentry_dsn
 from pydantic import BaseModel
 from sentry_sdk.integrations.logging import LoggingIntegration
 
@@ -119,6 +119,7 @@ def init_sentry() -> bool:
         # See the module docstring: the sensor is the only source of events.
         integrations=[LoggingIntegration(event_level=None)],
         # No send_default_pii. Nothing here handles a request or a user.
+        before_send=scrub_sentry_event,
     )
     _initialised = True
     return sentry_sdk.get_client().transport is not None
