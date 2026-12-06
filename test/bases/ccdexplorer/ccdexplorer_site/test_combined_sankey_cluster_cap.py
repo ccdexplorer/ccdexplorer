@@ -11,7 +11,6 @@ time, so 50 is far more than anyone assembles.
 from types import SimpleNamespace
 
 import pytest
-
 from ccdexplorer.ccdexplorer_site.app.routers import account
 
 
@@ -42,6 +41,9 @@ def api(monkeypatch):
     recorder = _Api()
     monkeypatch.setattr(account, "post_url_from_api", recorder.post)
     monkeypatch.setattr(account, "get_url_from_api", recorder.get)
+    # The per-account calls go through gather_from_api, which calls its own
+    # module's get_url_from_api -- the module whose globals it was defined in.
+    monkeypatch.setitem(account.gather_from_api.__globals__, "get_url_from_api", recorder.get)
 
     async def no_user(request):
         return None

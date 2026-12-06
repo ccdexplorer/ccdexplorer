@@ -2698,7 +2698,7 @@ async def refresh_consensus_cache(app, net: str):
 
 
 async def gather_from_api(
-    urls: Mapping[str, str], httpx_client: httpx.AsyncClient
+    urls: Mapping[str, str], httpx_client: httpx.AsyncClient, limit: int | None = None
 ) -> dict[str, "APIResponseResult"]:
     """Several api routes at once, keyed by whatever the caller calls them.
 
@@ -2716,11 +2716,22 @@ async def gather_from_api(
     No return_exceptions: get_url_from_api already answers a dead route
     with a not-ok result instead of raising, so an exception here is a real
     fault and should surface exactly as it does today.
+
+    `limit` caps how many are in flight at once, for a caller whose number
+    of urls grows with its input.
     """
     if not urls:
         return {}
     names = list(urls)
-    results = await asyncio.gather(*(get_url_from_api(urls[name], httpx_client) for name in names))
+    gate = asyncio.Semaphore(limit) if limit else None
+
+    async def one(name: str):
+        if gate is None:
+            return await get_url_from_api(urls[name], httpx_client)
+        async with gate:
+            return await get_url_from_api(urls[name], httpx_client)
+
+    results = await asyncio.gather(*(one(name) for name in names))
     return dict(zip(names, results))
 
 
