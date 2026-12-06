@@ -61,8 +61,27 @@ from pymongo.collection import Collection
 from rich.console import Console
 
 from ccdexplorer.env import RUN_ON_NET
+import grpc
+import sentry_sdk
+from pymongo.errors import PyMongoError
 
 console = Console()
+
+#: Failures of the node or of Mongo, not of an event: these still fail the
+#: block, so that Celery retries it.
+_NOT_THE_EVENTS_FAULT = (PyMongoError, grpc.RpcError, OSError)
+
+
+def _report(error: Exception, where: str) -> None:
+    console.print(f"Skipped {where}: {error!r}")
+    sentry_sdk.capture_exception(error)
+
+
+def _first_byte(event: str) -> int:
+    try:
+        return int(event[:2], 16) if event else 0
+    except ValueError:
+        return 0
 
 
 async def publish_to_celery(processor: str, payload: dict[str, Any]) -> None:
@@ -985,23 +1004,25 @@ class LoggedEvent:
             logged_events_from_tx.for_collection.extend(logged_events_from_this_tx.for_collection)
             logged_events_from_tx.for_ia.extend(logged_events_from_this_tx.for_ia)
 
-            if len(logged_events_from_tx.for_ia) > 0:
-                impacted_addresses_from_events_to_store_in_collection.extend(
-                    self.get_impacted_addresses_from_logged_events(logged_events_from_tx.for_ia)
-                )
-
-                cis5_keys_and_contracts.extend(
-                    self.get_cis5_keys_and_contracts_from_logged_events(
-                        logged_events_from_tx.for_ia  # type: ignore
-                    )
-                )
-
-                new_cis5_public_keys.update(
-                    self.get_new_cis5_keys_from_logged_events(
-                        logged_events_from_tx.for_ia,
+            # Each event once (this used to be handed the block's running list
+            # on every transaction), and each on its own: an event whose
+            # addresses cannot be read loses only those, not the block.
+            for le in logged_events_from_this_tx.for_ia:
+                try:
+                    impacted = self.get_impacted_addresses_from_logged_events([le])
+                    cis5 = self.get_cis5_keys_and_contracts_from_logged_events([le])  # type: ignore
+                    new_keys = self.get_new_cis5_keys_from_logged_events(
+                        [le],
                         current_known_cis5_public_keys,  # type: ignore
                     )
-                )
+                except _NOT_THE_EVENTS_FAULT:
+                    raise
+                except Exception as error:
+                    _report(error, f"impacted addresses of {le.id}")
+                    continue
+                impacted_addresses_from_events_to_store_in_collection.extend(impacted)
+                cis5_keys_and_contracts.extend(cis5)
+                new_cis5_public_keys.update(new_keys)
 
         logged_events_for_collection = self.create_upsert_from(logged_events_from_tx.for_collection)
         impacted_addresses_for_collection = self.create_upsert_from(
@@ -1168,23 +1189,16 @@ class LoggedEvent:
             for event_index, event in enumerate(
                 tx.account_transaction.effects.contract_initialized.events
             ):
-                tag, recognized_event, event_name, cis_standard = cis.recognize_event(
-                    event, supports_cis_standards, contract_name
-                )
-
                 # log ALL events
-                cis_process_event_request = CISProcessEventRequest(
+                logged_event_from_tx = self._logged_event(
+                    cis,
+                    supports_cis_standards,
+                    contract_name,
                     tx=tx,
                     event_index=event_index,
-                    standard=cis_standard,
                     instance_address=instance_address,
                     event=event,
-                    event_name=event_name,
-                    tag=tag,
-                    recognized_event=recognized_event,
                 )
-
-                logged_event_from_tx = self.formulate_logged_event(cis_process_event_request)
 
                 logged_events_from_tx.for_collection.append(logged_event_from_tx.for_collection)
                 logged_events_from_tx.for_ia.append(logged_event_from_tx.for_ia)
@@ -1232,25 +1246,16 @@ class LoggedEvent:
                         effect.updated.events if effect.updated else effect.interrupted.events  # type: ignore
                     )
                     for event_index, event in enumerate(events_to_loop_through):  # type: ignore
-                        tag, recognized_event, event_name, cis_standard = cis.recognize_event(
-                            event, supports_cis_standards, contract_name
-                        )
-
-                        cis_process_event_request = CISProcessEventRequest(
+                        logged_event_from_tx = self._logged_event(
+                            cis,
+                            supports_cis_standards,
+                            contract_name,
                             tx=tx,
                             event_index=event_index,
-                            standard=cis_standard,
                             instance_address=instance_address,  # type: ignore
                             event=event,
-                            event_name=event_name,
-                            tag=tag,
-                            recognized_event=recognized_event,
                             effect_index=effect_index,
                             effect_type=effect_type,  # type: ignore
-                        )
-
-                        logged_event_from_tx = self.formulate_logged_event(
-                            cis_process_event_request
                         )
 
                         logged_events_from_tx.for_collection.append(
@@ -1259,6 +1264,32 @@ class LoggedEvent:
                         logged_events_from_tx.for_ia.append(logged_event_from_tx.for_ia)
 
         return logged_events_from_tx
+
+    def _logged_event(
+        self, cis: CIS, supports_cis_standards, contract_name: str, **where
+    ) -> LoggedEventFromTX:
+        """One event as a document. An event that cannot be parsed, or whose
+        parse cannot be stored, is stored as it came -- unrecognised, as any
+        event we cannot read already is -- rather than failing its block."""
+        event: str = where["event"]
+        try:
+            tag, recognized_event, event_name, cis_standard = cis.recognize_event(
+                event, supports_cis_standards, contract_name
+            )
+            return self.formulate_logged_event(
+                CISProcessEventRequest(
+                    tag=tag,
+                    recognized_event=recognized_event,
+                    event_name=event_name,
+                    standard=cis_standard,
+                    **where,
+                )
+            )
+        except _NOT_THE_EVENTS_FAULT:
+            raise
+        except Exception as error:
+            _report(error, f"event {where['event_index']} of {where['tx'].hash}")
+        return self.formulate_logged_event(CISProcessEventRequest(tag=_first_byte(event), **where))
 
     def get_entrypoint_for_instance_address(self, db_to_use, instance_address) -> str | None:
         self.instances_cache: dict
