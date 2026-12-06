@@ -6,6 +6,7 @@
 # pyright: reportArgumentType=false
 import datetime as dt
 import json
+import re
 import time
 from collections import Counter
 from datetime import timedelta
@@ -17,7 +18,6 @@ from ccdexplorer.ccdexplorer_api.app.utils import (
     await_await,
     failure,
 )
-import dateutil
 import grpc
 import httpx2 as httpx
 import pandas as pd
@@ -89,9 +89,8 @@ async def get_tx_data_for_project(
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
         )
 
-    dates_to_include = generate_dates_from_start_until_end(start_date, end_date)
     pipeline = [
-        {"$match": {"date": {"$in": dates_to_include}}},
+        {"$match": {"date": date_range(start_date, end_date)}},
         {"$match": {"type": "statistics_transaction_types"}},
         {"$match": {"project": project_id}},
         {"$project": {"_id": 0, "type": 0, "usecase": 0}},
@@ -963,17 +962,32 @@ async def get_community_labeled_accounts(
     return JSONResponse(tags)
 
 
-def generate_dates_from_start_until_end(start: str, end: str):
-    start_date = dateutil.parser.parse(start)
-    end_date = dateutil.parser.parse(end)
-    date_range = []
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
-    current_date = start_date
-    while current_date <= end_date:
-        date_range.append(current_date.strftime("%Y-%m-%d"))
-        current_date += timedelta(days=1)
 
-    return date_range
+def iso_day(value: str) -> str:
+    """`value` if it is a real day written YYYY-MM-DD, else a 422.
+
+    The statistics routes match dates as a string range, which is only right
+    when both ends sort the way the stored dates do.
+    """
+    if not _ISO_DAY.fullmatch(value):
+        raise HTTPException(status_code=422, detail="Dates are written YYYY-MM-DD.")
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"{value} is not a day.") from None
+    return value
+
+
+def date_range(start: str, end: str) -> dict:
+    """The days from start to end inclusive, as a match on `date`.
+
+    A range rather than an `$in` of every day in it: listing them cost about
+    six seconds of a frozen worker for the full calendar, and then overflowed
+    a Mongo message. The stored dates are ISO strings and sort as dates.
+    """
+    return {"$gte": iso_day(start), "$lte": iso_day(end)}
 
 
 @router.get(
@@ -997,9 +1011,8 @@ async def get_data_for_chain_analysis(
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
         )
 
-    dates_to_include = generate_dates_from_start_until_end(start_date, end_date)
     pipeline = [
-        {"$match": {"date": {"$in": dates_to_include}}},
+        {"$match": {"date": date_range(start_date, end_date)}},
         {"$match": {"type": "statistics_transaction_types"}},
         {"$match": {"project": "all"}},
         {"$project": {"_id": 0, "type": 0, "usecase": 0, "project": 0}},
@@ -1083,23 +1096,15 @@ async def get_data_for_analysis(
     parsed = parse_grouping(grouping)
     if parsed is not None:
         spec = spec_for_analysis(analysis)
-        pipeline = pipeline_for(spec, start_date, end_date, parsed)
+        pipeline = pipeline_for(spec, iso_day(start_date), iso_day(end_date), parsed)
         result = await await_await(mongomotor.mainnet, Collections.statistics, pipeline)
         # _id is a datetime from $dateTrunc; callers expect a `date` string.
         return JSONResponse(
             [{"date": row.pop("_id").strftime("%Y-%m-%d"), **row} for row in result]
         )
 
-    try:
-        dates_to_include = generate_dates_from_start_until_end(start_date, end_date)
-    except:  # noqa: E722
-        raise HTTPException(
-            status_code=422,
-            detail="No valid date(s) given.",
-        )
-
     pipeline = [
-        {"$match": {"date": {"$in": dates_to_include}}},
+        {"$match": {"date": date_range(start_date, end_date)}},
         {"$match": {"type": analysis}},
         {"$project": {"_id": 0, "type": 0, "usecase": 0}},
         {"$sort": {"date": 1}},
