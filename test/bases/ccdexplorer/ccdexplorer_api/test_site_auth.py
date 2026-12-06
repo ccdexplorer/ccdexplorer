@@ -41,7 +41,11 @@ class FakeRedis:
         self.store[key] = int(self.store.get(key, 0)) + 1
         return self.store[key]
 
-    async def expire(self, key, ttl):
+    async def decr(self, key):
+        self.store[key] = int(self.store.get(key, 0)) - 1
+        return self.store[key]
+
+    async def expire(self, key, ttl, nx=False, **_):
         return True
 
     async def delete(self, key):

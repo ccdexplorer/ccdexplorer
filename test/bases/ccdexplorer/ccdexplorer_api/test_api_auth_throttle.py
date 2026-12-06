@@ -32,7 +32,11 @@ class FakeRedis:
         self.store[key] = int(self.store.get(key, 0)) + 1
         return self.store[key]
 
-    async def expire(self, key, ttl):
+    async def decr(self, key):
+        self.store[key] = int(self.store.get(key, 0)) - 1
+        return self.store[key]
+
+    async def expire(self, key, ttl, nx=False, **_):
         return True
 
     async def delete(self, key):
@@ -208,7 +212,7 @@ async def test_a_broken_redis_does_not_lock_everyone_out():
         async def get(self, k):
             raise RuntimeError
 
-        incr = expire = delete = get
+        incr = decr = expire = delete = get
 
     db = _Db([_user()])
     result = await auth.login(
