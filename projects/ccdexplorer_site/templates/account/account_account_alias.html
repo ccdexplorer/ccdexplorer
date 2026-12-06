@@ -10,13 +10,13 @@ document.addEventListener("DOMContentLoaded", () => {
     {
       btn: '#pills-txsfilter-tab',
       containerId: 'transactions-tab-content',
-      url:   `/account/transactions-tab-content/{{net}}/{{account_id}}`,
+      url:   {{ ("/account/transactions-tab-content/" ~ net ~ "/" ~ account_id)|tojson }},
       init:  () => init_txs_table?.(),
     },
     {
       btn: '#tokens-pills-tab',
       containerId: 'tokens-tab-content',
-      url:   `/account/tokens-tab-content/{{net}}/{{account_id}}`,
+      url:   {{ ("/account/tokens-tab-content/" ~ net ~ "/" ~ account_id)|tojson }},
       init:  () => {
         init_plt_tokens_table?.();
         init_tokens_fungible_verified_table?.();
@@ -28,7 +28,7 @@ document.addEventListener("DOMContentLoaded", () => {
     {
       btn: '#pills-validator-tab',
       containerId: 'validator-tab-content',
-      url:   `/account/validator-tab-content/{{net}}/{{account_id}}`,
+      url:   {{ ("/account/validator-tab-content/" ~ net ~ "/" ~ account_id)|tojson }},
       init:  () => {
         init_validator_tally_table?.();
         init_validator_transactions_table?.();
@@ -39,7 +39,7 @@ document.addEventListener("DOMContentLoaded", () => {
     {
       btn: '#pills-locks-tab',
       containerId: 'account-locks-tab-content',
-      url:   `/account/locks-tab-content/{{net}}/{{account_id}}`,
+      url:   {{ ("/account/locks-tab-content/" ~ net ~ "/" ~ account_id)|tojson }},
       init:  () => init_account_locks_table?.(),
     },
     {% endif %}
@@ -108,7 +108,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <p class="text-start ">You are viewing the alias portion 
             {% set copy_value = account.address[:29]+alias_portion %}
                 {% set value_type = "account_id" %}
-                {% set display_value = alias_portion|safe %}
+                {% set display_value = alias_portion %}
                 {% include "base/copy_to_clipboard.html"%}
 
              for account index {{account_index}}. <br/>Go to <a href="https://docs.concordium.com/en/mainnet/docs/protocol/account-aliases.html">Concordium Docs on Aliases</a> to learn more.</p>
