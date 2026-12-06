@@ -17,6 +17,7 @@ from functools import lru_cache
 from collections.abc import Mapping
 from typing import Any, Optional
 
+import base58
 import cachetools
 import cbor2
 import dateutil
@@ -1588,6 +1589,33 @@ def account_address_is_alias(account_address: str, net: str, app) -> bool:
     return canonical != account_address
 
 
+#: The characters of a base58 string; anything else cannot be an address.
+_BASE58 = re.compile(r"[1-9A-HJ-NP-Za-km-z]+")
+
+
+def alias_account_id(canonical_address: str, alias_portion: str) -> str | None:
+    """The alias of this account that `alias_portion` names, or None.
+
+    The account page takes the tail of an address from its url and appends it
+    to the account's 29-character prefix, then prints the result into HTML and
+    JavaScript. So only an actual alias is let through: a checksummed account
+    address (version 1, 32 bytes) whose first 29 bytes are the account's own,
+    which is what makes it an alias. The base58 check comes first, so a long
+    or foreign string is refused before it is decoded.
+    """
+    candidate = f"{canonical_address[:29]}{alias_portion}"
+    if len(candidate) > 64 or not _BASE58.fullmatch(candidate):
+        return None
+    try:
+        own = base58.b58decode_check(canonical_address)
+        alias = base58.b58decode_check(candidate)
+    except ValueError:
+        return None
+    if len(alias) != 33 or alias[0] != 1 or alias[1:30] != own[1:30]:
+        return None
+    return candidate
+
+
 def account_alias_link(
     value: str | int,
     net: str,
@@ -3144,7 +3172,7 @@ def create_dict_for_tabulator_display_for_contracts(net, app, tags: dict, contra
             if contract_dict.get("v1")
             else account_link(contract_dict.get("v0")["owner"], net, app=app, tags=tags)  # type: ignore
         ),
-        "name": f"<span class='ccd'>{contract_dict.get('v1')['name'][5:] if contract_dict.get('v1') else contract_dict.get('v0')['name'][5:]}</span>",  # type: ignore
+        "name": f"<span class='ccd'>{h(contract_dict.get('v1')['name'][5:] if contract_dict.get('v1') else contract_dict.get('v0')['name'][5:])}</span>",  # type: ignore
         "address_download": f"{contract_dict['_id']}",
         "source_module_download": f"{contract_dict.get('source_module', '')}",
         "creator_download": f"{contract_dict.get('v1')['owner'] if contract_dict.get('v1') else contract_dict.get('v0')['owner']}",  # type: ignore

@@ -39,6 +39,7 @@ from ccdexplorer.ccdexplorer_site.app import exports
 from ccdexplorer.ccdexplorer_site.app.utils import (
     account_link,
     add_account_info_to_cache,
+    alias_account_id,
     ccdexplorer_plotly_template,
     from_address_to_index,
     gather_from_api,
@@ -505,7 +506,21 @@ async def get_account(
     if not alias_portion:
         account_id = account_info.address
     else:
-        account_id = f"{account_info.address[:29]}{alias_portion}"
+        # The portion comes from the url and is printed into the page, HTML
+        # and JavaScript both, so it has to be an actual alias of this account.
+        account_id = alias_account_id(account_info.address, alias_portion)
+        if account_id is None:
+            return request.app.templates.TemplateResponse(
+                request,
+                "base/error.html",
+                {
+                    "request": request,
+                    "error": f"That is not an alias of account {account_info.index} on {net}.",
+                    "env": environment,
+                    "net": net,
+                },
+                status_code=404,
+            )
     account_index = account_info.index
 
     if account_info.stake:
