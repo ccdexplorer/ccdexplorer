@@ -17,6 +17,7 @@ from ccdexplorer.ccdexplorer_api.app.routers.site_auth.site_auth import (
 )
 from ccdexplorer.ccdexplorer_api.app.security import (
     hash_password,
+    password_problem,
     manager,
     set_session_cookie,
     verify_password,
@@ -295,6 +296,18 @@ async def set_new_password_after_forgot(
     if password and reset_password_token:
         user = await get_user_by_reset_password_token(reset_password_token, db)
 
+    problem = password_problem(password) if user else None
+    if problem:
+        context = {
+            "request": request,
+            "env": environment,
+            "errors": [problem],
+            "reset_password_token": reset_password_token,
+        }
+        return request.app.state.templates.TemplateResponse(
+            request, "auth/reset_password.html", context
+        )
+
     if user:
         assert password is not None
         user.password = hash_password(password)
@@ -389,6 +402,10 @@ async def register(
             "env": environment,
             "errors": ["please enter a valid email address."],
         }
+        return request.app.state.templates.TemplateResponse(request, "auth/register.html", context)
+    problem = password_problem(form_data.password)
+    if problem:
+        context = {"request": request, "env": environment, "errors": [problem]}
         return request.app.state.templates.TemplateResponse(request, "auth/register.html", context)
     ip = caller_ip(request)
     if await _too_many_attempts(request, "api-register-ip", ip, EMAIL_MAX_PER_IP):
