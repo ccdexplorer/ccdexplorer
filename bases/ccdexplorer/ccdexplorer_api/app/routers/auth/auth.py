@@ -11,7 +11,10 @@ from ccdexplorer.ccdexplorer_api.app.routers.site_auth.site_auth import (
     LOGIN_MAX_ATTEMPTS,
     LOGIN_MAX_ATTEMPTS_PER_IP,
     LOGIN_WINDOW_SECONDS,
+    _claim_attempt,
+    _password_matches,
     _record_attempt,
+    _refund_attempt,
     _reset_attempts,
     _too_many_attempts,
 )
@@ -160,22 +163,27 @@ async def login(
     """
     ip = caller_ip(request)
     email = form_data.username
-    if await _too_many_attempts(
-        request, "api-login-email", email, LOGIN_MAX_ATTEMPTS
-    ) or await _too_many_attempts(request, "api-login-ip", ip, LOGIN_MAX_ATTEMPTS_PER_IP):
+    # Counted first, atomically; see site_auth._claim_attempt.
+    over_email = await _claim_attempt(
+        request, "api-login-email", email, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS
+    )
+    over_ip = await _claim_attempt(
+        request, "api-login-ip", ip, LOGIN_MAX_ATTEMPTS_PER_IP, LOGIN_WINDOW_SECONDS
+    )
+    if over_email or over_ip:
         return _refused(request, "auth/login.html")
 
     user = await get_user_by_email(email, db)
-    if user is None or not verify_password(form_data.password, user.password):
-        # The same answer either way, and both count: an unknown address is
+    hashed = user.password if user is not None else None
+    if not await _password_matches(form_data.password, hashed, verify_password):
+        # The same answer either way, and both counted: an unknown address is
         # exactly what someone working through a list is trying.
-        await _record_attempt(request, "api-login-email", email, LOGIN_WINDOW_SECONDS)
-        await _record_attempt(request, "api-login-ip", ip, LOGIN_WINDOW_SECONDS)
         error = "Can't find user and/or password is wrong. "
         context = {"request": request, "env": environment, "errors": [error]}
         return request.app.state.templates.TemplateResponse(request, "auth/login.html", context)  # type: ignore
 
     await _reset_attempts(request, "api-login-email", email)
+    await _refund_attempt(request, "api-login-ip", ip)
     response = RedirectResponse(url="/account", status_code=303)
     set_session_cookie(response, user.token)
     return response

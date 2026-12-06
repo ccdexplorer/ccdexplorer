@@ -10,6 +10,7 @@ and sets the ``access-token`` cookie with the returned ``token``.
 # pyright: reportOptionalMemberAccess=false
 # pyright: reportOptionalSubscript=false
 # pyright: reportAttributeAccessIssue=false
+import asyncio
 import datetime as dt
 import html
 import json
@@ -134,15 +135,77 @@ async def _too_many_attempts(request: Request, bucket: str, key: str, limit: int
 
 
 async def _record_attempt(request: Request, bucket: str, key: str, window_seconds: int) -> None:
-    """Increment the counter for `key`, setting the window TTL on the first hit."""
+    """Increment the counter for `key`, giving it the window's TTL if it has none.
+
+    EXPIRE NX on every hit, not only the first: if that first EXPIRE was lost,
+    a count with no TTL would hold the address at its limit for good.
+    """
     if not key:
         return
     try:
-        count = await request.app.r.incr(_throttle_key(bucket, key))
-        if count == 1:
-            await request.app.r.expire(_throttle_key(bucket, key), window_seconds)
+        await request.app.r.incr(_throttle_key(bucket, key))
+        await request.app.r.expire(_throttle_key(bucket, key), window_seconds, nx=True)
     except Exception:
         pass
+
+
+async def _claim_attempt(
+    request: Request, bucket: str, key: str, limit: int, window_seconds: int
+) -> bool:
+    """Count this attempt now; True if that puts `key` over `limit`.
+
+    Counting first is what makes the limit hold under concurrency. Reading
+    the counter, checking the password and only then counting let every
+    request of a burst pass the read before the first count landed. INCR is
+    atomic, so of any number of simultaneous attempts only those past the
+    limit see a count above it. A right password gives its count back
+    (_reset_attempts, _refund_attempt), so the limit still bounds failures.
+    """
+    if not key:
+        return False
+    name = _throttle_key(bucket, key)
+    try:
+        count = await request.app.r.incr(name)
+        await request.app.r.expire(name, window_seconds, nx=True)
+    except Exception:
+        return False  # Redis down → don't lock users out
+    return int(count) > limit
+
+
+async def _refund_attempt(request: Request, bucket: str, key: str) -> None:
+    """Give back one claimed attempt (a right password is not a failure)."""
+    if not key:
+        return
+    name = _throttle_key(bucket, key)
+    try:
+        if int(await request.app.r.decr(name)) <= 0:
+            await request.app.r.delete(name)
+    except Exception:
+        pass
+
+
+#: A hash to check against when there is no account, so that an unknown
+#: address takes as long to refuse as a wrong password. Made once, lazily.
+_DUMMY_HASH: str | None = None
+
+
+async def _password_matches(plaintext: str, hashed: str | None, verify=None) -> bool:
+    """bcrypt off the event loop, and as slow for no account as for one.
+
+    bcrypt takes about a quarter second. Run inline it froze the worker's
+    event loop for every other request; in a thread it does not. With no
+    stored hash (no account, or one without a password) it still checks
+    against a dummy and answers False, so timing does not tell which
+    addresses have accounts.
+    """
+    global _DUMMY_HASH
+    check = verify or verify_password
+    if not hashed:
+        if _DUMMY_HASH is None:
+            _DUMMY_HASH = await asyncio.to_thread(hash_password, uuid4().hex)
+        await asyncio.to_thread(check, plaintext, _DUMMY_HASH)
+        return False
+    return bool(await asyncio.to_thread(check, plaintext, hashed))
 
 
 async def _reset_attempts(request: Request, bucket: str, key: str) -> None:
@@ -700,26 +763,31 @@ async def login(
 ) -> dict:
     """Verify email/password and return the SiteUser token on success."""
     caller = _client_ip(request)
-    if await _too_many_attempts(request, "login", body.email, LOGIN_MAX_ATTEMPTS) or (
-        await _too_many_attempts(request, "login-ip", caller, LOGIN_MAX_ATTEMPTS_PER_IP)
-    ):
+    # Counted before anything else, per address and per caller; see
+    # _claim_attempt. Both are claimed so a refused attempt still costs.
+    over_email = await _claim_attempt(
+        request, "login", body.email, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS
+    )
+    over_caller = await _claim_attempt(
+        request, "login-ip", caller, LOGIN_MAX_ATTEMPTS_PER_IP, LOGIN_WINDOW_SECONDS
+    )
+    if over_email or over_caller:
         raise HTTPException(
             status_code=429,
             detail="Too many login attempts. Please wait a few minutes and try again.",
         )
     user = await get_site_user_by_email(body.email, mongomotor)
-    if (user is None) or (not user.password) or (not verify_password(body.password, user.password)):
-        await _record_attempt(request, "login", body.email, LOGIN_WINDOW_SECONDS)
-        # Counted per caller as well, and deliberately not cleared on success:
-        # a run of failures against many accounts is the thing being bounded,
-        # and one success in the middle of it should not reset the count.
-        await _record_attempt(request, "login-ip", caller, LOGIN_WINDOW_SECONDS)
+    if not await _password_matches(body.password, user.password if user is not None else None):
         if user is not None:
             await _append_audit_entry(user.token, "login_failed", mongomotor)
         raise HTTPException(status_code=401, detail="Invalid email or password.")
+    # The right password is not a failure: the address's count is cleared, and
+    # the caller's gets this attempt back -- not cleared, because a run of
+    # failures against many accounts is what that one bounds.
+    await _reset_attempts(request, "login", body.email)
+    await _refund_attempt(request, "login-ip", caller)
     if not user.email_verified:
         raise HTTPException(status_code=403, detail="Please verify your email address first.")
-    await _reset_attempts(request, "login", body.email)
     await _append_audit_entry(user.token, "login_success", mongomotor)
     return {"token": user.token}
 
@@ -816,10 +884,9 @@ async def _require_current_password(
     if not user.password:
         return
     key = str(user.token)
-    if await _too_many_attempts(request, "reauth", key, LOGIN_MAX_ATTEMPTS):
+    if await _claim_attempt(request, "reauth", key, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS):
         raise HTTPException(status_code=429, detail="Too many attempts. Try again later.")
-    if not supplied or not verify_password(supplied, user.password):
-        await _record_attempt(request, "reauth", key, LOGIN_WINDOW_SECONDS)
+    if not supplied or not await _password_matches(supplied, user.password):
         raise HTTPException(status_code=403, detail="Current password is incorrect.")
     await _reset_attempts(request, "reauth", key)
 
