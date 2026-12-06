@@ -28,6 +28,14 @@ from rich.console import Console
 
 console = Console()
 
+#: How long a block that raises is retried, ahead of the blocks after it,
+#: before it is recorded as a block_failure and passed over. Long enough for a
+#: node hiccup or a Mongo election (~12 s) to pass.
+BLOCK_RETRY_SECONDS = 60
+#: And how long between tries: each try fetches the batch's special events
+#: again, and a catching-up batch is up to MAX_BLOCKS_PER_RUN blocks.
+BLOCK_RETRY_INTERVAL_SECONDS = 5
+
 
 class BlockLoop(_block_processing):
     def process_list_of_blocks(self, block_list: list, special_purpose: bool = False):
@@ -57,8 +65,11 @@ class BlockLoop(_block_processing):
             )
         )
 
+        last_processed: CCD_BlockInfo | None = None
         while len(block_list) > 0:
             current_block_to_process: CCD_BlockInfo = block_list.pop(0)
+            height = current_block_to_process.height
+            marks = {q: len(queued) for q, queued in self.queues.items()}
 
             try:
                 self.add_block_and_txs_to_queue(current_block_to_process)
@@ -72,13 +83,45 @@ class BlockLoop(_block_processing):
                 self.special_purpose_remove_from_helper(special_purpose, current_block_to_process)
 
             except Exception as e:
+                if special_purpose:
+                    # Stays in the special-purpose list, so it is tried again.
+                    self.log_error_in_mongo(e, current_block_to_process)  # type: ignore
+                    continue
+                failing_since = self._first_failure.setdefault(height, dt.datetime.now(dt.UTC))
+                failing_for = (dt.datetime.now(dt.UTC) - failing_since).total_seconds()
+                if failing_for < BLOCK_RETRY_SECONDS:
+                    # Undo what it queued and try it again next cycle, ahead
+                    # of the blocks after it, so the pointer cannot pass it.
+                    for q, mark in marks.items():
+                        del self.queues[q][mark:]
+                    block_list.insert(0, current_block_to_process)
+                    self.retry_not_before = dt.datetime.now(dt.UTC) + dt.timedelta(
+                        seconds=BLOCK_RETRY_INTERVAL_SECONDS
+                    )
+                    console.log(f"Block {height:,.0f} failed, retrying: {type(e).__name__}: {e}")
+                    break
+                # Passed over, as every failing block used to be at once.
+                del self._first_failure[height]
                 self.log_error_in_mongo(e, current_block_to_process)  # type: ignore
+                self.tooter.relay(
+                    channel=TooterChannel.NOTIFIER,
+                    title="",
+                    chat_id=int(ADMIN_CHAT_ID),  # type: ignore
+                    body=(
+                        f"Heartbeat on {self.net} passed over block {height:,.0f} after "
+                        f"{BLOCK_RETRY_SECONDS}s of failures: {type(e).__name__}: {e}"
+                    ),
+                    notifier_type=TooterType.REQUESTS_ERROR,
+                )
+            else:
+                self._first_failure.pop(height, None)
+            last_processed = current_block_to_process
         duration = dt.datetime.now() - start
         console.log(
             f"Spent {duration.total_seconds():,.0f} sec on {len(self.queues[Queue.transactions]):,.0f} txs."
         )
 
-        return current_block_to_process  # type: ignore
+        return last_processed
 
     def special_purpose_remove_from_helper(self, special_purpose, current_block_to_process):
         if special_purpose:
@@ -110,14 +153,19 @@ class BlockLoop(_block_processing):
         """
         self.finalized_block_infos_to_process: list[CCD_BlockInfo]
         # while True:
+        if self.retry_not_before and dt.datetime.now(dt.UTC) < self.retry_not_before:
+            return
         if len(self.finalized_block_infos_to_process) > 0:
             pp = copy(self.finalized_block_infos_to_process)
             # this is the last block that was processed
             current_block_to_process = self.process_list_of_blocks(
                 self.finalized_block_infos_to_process
             )
-
-            self.log_last_processed_message_in_mongo(current_block_to_process)  # type: ignore
+            if current_block_to_process is None:
+                return
+            # Queued, not stored: send_to_mongo moves the pointer once the
+            # flush that carries this block has succeeded.
+            self.queued_up_to_height = current_block_to_process.height
             if len(pp) == 1:
                 console.log(f"Block processed: {pp[0].height:,.0f}")
             else:
@@ -199,7 +247,12 @@ class BlockLoop(_block_processing):
             exit()
 
         result = self.db[Collections.helpers].find_one({"_id": HEARTBEAT_PROGRESS_DOCUMENT_ID})
-        heartbeat_last_processed_block_height = result["height"]  # type: ignore
+        # Blocks already processed but still waiting for the flush are past
+        # the stored pointer; they must not be fetched and queued twice.
+        heartbeat_last_processed_block_height = max(
+            result["height"],  # type: ignore
+            self.queued_up_to_height or 0,
+        )
         if DEBUG:
             console.log(f"{heartbeat_last_processed_block_height=}")
 

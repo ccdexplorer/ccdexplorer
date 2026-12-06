@@ -85,3 +85,12 @@ class Heartbeat(
         # If so, we restart, as there's probably something wrong that a restart
         # can fix.
         self.internal_freqency_timer: dt.datetime = dt.datetime.now().astimezone(tz=dt.timezone.utc)
+
+        # The main run's last queued height, and the last one the flush wrote
+        # to the progress pointer. Only a flushed block moves the pointer.
+        self.queued_up_to_height: int | None = None
+        self.pointer_written: int | None = None
+        self.last_flush_alert: dt.datetime | None = None
+        # height -> when it first failed, for blocks being retried.
+        self._first_failure: dict[int, dt.datetime] = {}
+        self.retry_not_before: dt.datetime | None = None
