@@ -6,7 +6,6 @@ import asyncio
 import traceback
 import warnings
 from typing import Any
-import httpx2 as httpx
 from ccdexplorer.celery_app import TaskResult, store_result_in_mongo
 from ccdexplorer.celery_app import app as celery_app
 from ccdexplorer.domain.generic import NET
@@ -18,6 +17,7 @@ from celery.exceptions import CPendingDeprecationWarning
 from celery.utils.log import get_task_logger
 
 from ccdexplorer.env import RUN_ON_NET, RUN_LOCAL_STR
+from .public_http import public_client
 from .subscriber import Subscriber
 
 warnings.simplefilter("ignore", CPendingDeprecationWarning)
@@ -32,9 +32,9 @@ subscriber = Subscriber(grpcclient, tooter, motormongo, mongodb)
 processor_for_consumer = "metadata"
 #################################################
 
-# ipfs.io answers /ipfs/<cid> with a 301 to /ipfs/<cid>/, which without
-# follow_redirects reaches raise_for_status() as a failure.
-httpx_client = httpx.Client(follow_redirects=True, timeout=10.0)
+# Metadata urls come from chain, and the answer is shown on the token page:
+# this client only reaches public addresses, on every redirect hop.
+httpx_client = public_client()
 
 
 class GrpcLimiter:

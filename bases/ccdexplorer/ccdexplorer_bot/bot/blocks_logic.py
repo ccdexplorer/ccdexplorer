@@ -35,6 +35,7 @@ from ccdexplorer.site_user import (
     SiteUser,
 )
 
+from . import public_fetch
 from .utils import Utils as Utils
 
 console = Console()
@@ -490,24 +491,24 @@ class Mixin(Utils):
         token_id = token_address.split("-")[1]
 
         url_to_fetch_metadata = f"https://wallet-proxy.mainnet.concordium.software/v0/CIS2TokenMetadata/{contract.index}/0?tokenId={token_id}"
-        metadata_url = None
-        session_timeout = aiohttp.ClientTimeout(total=None, sock_connect=2, sock_read=2)
-        async with aiohttp.ClientSession(timeout=session_timeout) as session:
-            async with session.get(url_to_fetch_metadata) as resp:
-                token_metadata = await resp.json()
-                if "metadata" in token_metadata:
-                    if "metadataURL" in token_metadata["metadata"][0]:
-                        metadata_url = token_metadata["metadata"][0]["metadataURL"]
-                else:
+        # The metadata url is published on chain, so the session only reaches
+        # public addresses. A url it will not fetch, or one that does not
+        # answer with a name, means no domain-name notification -- not a
+        # failed block, whose other notifications would then be sent again.
+        try:
+            async with public_fetch.public_session() as session:
+                listing = await public_fetch.fetch_public_json(session, url_to_fetch_metadata)
+                entries = listing.get("metadata") if isinstance(listing, dict) else None
+                first = entries[0] if isinstance(entries, list) and entries else None
+                metadata_url = first.get("metadataURL") if isinstance(first, dict) else None
+                if not isinstance(metadata_url, str) or not metadata_url:
                     return None
-
-            if metadata_url:
-                async with session.get(metadata_url) as resp:
-                    token_metadata = await resp.json()
-                    if resp.status == 200:
-                        return token_metadata["name"]
-            else:
-                return None
+                token_metadata = await public_fetch.fetch_public_json(session, metadata_url)
+        except (public_fetch.Refused, aiohttp.ClientError, TimeoutError, ValueError) as error:
+            console.log(f"No domain name for {token_address}: {error!r}")
+            return None
+        name = token_metadata.get("name") if isinstance(token_metadata, dict) else None
+        return name if isinstance(name, str) else None
 
     async def find_events_in_logged_events(self, block: CCD_BlockComplete):
         if block.logged_events:
