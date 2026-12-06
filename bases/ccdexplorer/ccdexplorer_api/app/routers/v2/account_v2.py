@@ -26,6 +26,7 @@ from ccdexplorer.ccdexplorer_api.app.state_getters import (
     get_mongo_motor,
 )
 from ccdexplorer.ccdexplorer_api.app.utils import (
+    check_page_bounds,
     failure,
     PLTToken,
     TokenHolding,
@@ -458,23 +459,12 @@ async def get_paginated_account_plt_tokens(
     """
     Endpoint to get PLT tokens for a given account, as stored in MongoDB collection `plts_links`.
     """
+    check_page_bounds(request, limit, skip)
 
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -558,22 +548,11 @@ async def get_paginated_account_plt_locks(
     like status/expiry/token_ids live solely on `plts_locks` and are joined in
     here after pagination, so they're never stale and never duplicated.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -637,6 +616,7 @@ async def get_account_fungible_tokens_verified(
     """
     Endpoint to get verified fungible tokens for a given account, as stored in MongoDB collection `tokens_links_v3`.
     """
+    check_page_bounds(request, limit, skip)
 
     # if net == "testnet":
     #     raise HTTPException(
@@ -648,18 +628,6 @@ async def get_account_fungible_tokens_verified(
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -785,22 +753,11 @@ async def get_account_non_fungible_tokens_verified(
     """
     Endpoint to get verified non fungible tokens for a given account, as stored in MongoDB collection `tokens_links_v3`.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -903,22 +860,11 @@ async def get_account_tokens_unverified(
     """
     Endpoint to get unverified tokens for a given account, as stored in MongoDB collection `tokens_links_v3`.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -1488,6 +1434,7 @@ async def get_paginated_account_rewards(
     Endpoint to get paginated account rewards.
 
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
@@ -1647,23 +1594,12 @@ async def get_validator_tally(
 
 
     """
+    check_page_bounds(request, limit, skip)
 
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     # limit = limit if limit <= 50 else 50
@@ -1747,22 +1683,11 @@ async def get_account_pool_delegators(
 
 
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     try:
@@ -2084,22 +2009,11 @@ async def get_account_txs_with_filter(
     Endpoint to get all account transactions with filtering. Endpoint is also used for contracts (
     as their impacts are stored in the same collection).
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -2211,22 +2125,11 @@ async def get_account_txs(
     Endpoint to get all account transactions. Endpoint is also used for contracts (
     as their impacts are stored in the same collection).
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -2326,22 +2229,11 @@ async def get_account_validator_txs(
     """
     Endpoint to get all account validator transactions.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)

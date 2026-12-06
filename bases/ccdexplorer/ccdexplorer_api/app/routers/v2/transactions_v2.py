@@ -28,6 +28,7 @@ from ccdexplorer.ccdexplorer_api.app.state_getters import (
     get_memos,
 )
 from ccdexplorer.ccdexplorer_api.app.utils import (
+    check_page_bounds,
     failure,
     await_await,
     tx_type_translation,
@@ -140,6 +141,7 @@ async def get_last_transactions(
     Raises:
         HTTPException: If the network is unsupported, the filter is invalid, or the query fails.
     """
+    check_page_bounds(request, count, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
@@ -258,6 +260,7 @@ async def get_transactions_with_filter(
     Raises:
         HTTPException: If the network is unsupported or the database query fails.
     """
+    check_page_bounds(request, count, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
@@ -366,6 +369,7 @@ async def post_transactions_with_filter(
     Raises:
         HTTPException: If the network is unsupported or the database query fails.
     """
+    check_page_bounds(request, count, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
@@ -547,6 +551,7 @@ async def get_transactions_from_data_registered(
     Raises:
         HTTPException: If the network is unsupported, the request body is missing, or the query fails.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
@@ -641,6 +646,7 @@ async def get_transactions_from_transfers(
     Raises:
         HTTPException: If validation fails, the network is unsupported, or the query errors.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
@@ -791,6 +797,7 @@ async def get_paginated_transactions(
     Raises:
         HTTPException: If the network is unsupported or the query fails.
     """
+    check_page_bounds(request, limit, skip)
     # validate network
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(

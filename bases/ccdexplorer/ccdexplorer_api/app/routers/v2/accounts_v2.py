@@ -12,6 +12,7 @@ import asyncio
 from typing import Any, AsyncIterator
 
 from ccdexplorer.ccdexplorer_api.app.utils import (
+    check_page_bounds,
     failure,
     SEARCH_LIMIT,
     SEARCH_MAX_TIME_MS,
@@ -536,6 +537,7 @@ async def get_last_accounts(
     Endpoint to get the last X accounts. Maxes out at 50.
 
     """
+    check_page_bounds(request, count)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
@@ -635,6 +637,7 @@ async def get_business_accounts(
     Endpoint to get the accounts registered through Global Finreg. Maxes out at 50.
 
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet"]:
         raise HTTPException(
             status_code=422,
@@ -1178,22 +1181,11 @@ async def get_paydays(
     """
     Endpoint to get paydays.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -1273,22 +1265,11 @@ async def get_payday_passive_delegators(
     """
     Endpoint to get payday passive delegators.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     delegators_current_payday = [
@@ -1339,6 +1320,7 @@ async def get_paginated_scheduled_release_accounts(
     for that account. (Note, this only identifies accounts by index,
     and only indicates the first pending release for each account.)
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
@@ -1517,6 +1499,7 @@ async def get_paginated_accounts(
     """
     Endpoint to page through the `accounts` collection using skip/limit.
     """
+    check_page_bounds(request, limit, skip)
     # validate network
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(

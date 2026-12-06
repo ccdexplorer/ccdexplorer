@@ -6,7 +6,11 @@
 # pyright: reportAssignmentType=false
 # pyright: reportPossiblyUnboundVariable=false
 # pyright: reportArgumentType=false
-from ccdexplorer.ccdexplorer_api.app.utils import await_await, apply_docstring_router_wrappers
+from ccdexplorer.ccdexplorer_api.app.utils import (
+    await_await,
+    apply_docstring_router_wrappers,
+    check_page_bounds,
+)
 from fastapi import APIRouter, Request, Depends, HTTPException, Security
 from ccdexplorer.env import API_KEY_HEADER as API_KEY_HEADER_NAME
 from fastapi.security.api_key import APIKeyHeader
@@ -469,22 +473,11 @@ async def get_token_current_holders(
     Raises:
         HTTPException: If the network is unsupported or pagination arguments are invalid.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     token_id = "" if token_id == "_" else token_id
@@ -874,22 +867,11 @@ async def get_nft_tag_tokens(
     Raises:
         HTTPException: If the network is unsupported, pagination is invalid, or the tag is unknown.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)

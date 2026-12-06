@@ -6,7 +6,11 @@
 # pyright: reportAssignmentType=false
 # pyright: reportPossiblyUnboundVariable=false
 # pyright: reportArgumentType=false
-from ccdexplorer.ccdexplorer_api.app.utils import await_await, apply_docstring_router_wrappers
+from ccdexplorer.ccdexplorer_api.app.utils import (
+    await_await,
+    apply_docstring_router_wrappers,
+    check_page_bounds,
+)
 from ccdexplorer.grpc_client import GRPCClient
 from ccdexplorer.domain.generic import NET
 from ccdexplorer.domain.mongo import MongoTypePoolReward, MongoTypeAccountReward
@@ -118,22 +122,11 @@ async def get_block_txs(
         HTTPException: If parameters are invalid, the block does not exist, or the
             transactions cannot be retrieved.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -299,22 +292,11 @@ async def get_block_payday_pool_rewards(
         HTTPException: If parameters are invalid, the network is unsupported, or
             rewards cannot be retrieved.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = mongomotor.mainnet
@@ -394,22 +376,11 @@ async def get_block_payday_account_rewards(
         HTTPException: If parameters are invalid, the network is unsupported, or
             rewards cannot be retrieved.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = mongomotor.mainnet

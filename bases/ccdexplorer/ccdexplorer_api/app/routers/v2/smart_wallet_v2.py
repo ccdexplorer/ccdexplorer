@@ -21,7 +21,7 @@ from ccdexplorer.mongodb import (
     MongoDB,
     net_db,
 )
-from ccdexplorer.ccdexplorer_api.app.utils import apply_docstring_router_wrappers
+from ccdexplorer.ccdexplorer_api.app.utils import apply_docstring_router_wrappers, check_page_bounds
 
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Security
@@ -347,22 +347,11 @@ async def get_logged_events_for_public_key_from_smart_wallet_contract(
     Raises:
         HTTPException: If the network is unsupported or pagination invalid.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     wallet_contract_address = CCD_ContractAddress.from_index(
@@ -587,21 +576,11 @@ async def get_cis2_tokens_list_for_public_key_from_smart_wallet_contract(
     Raises:
         HTTPException: If the network is unsupported or pagination invalid.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     wallet_contract_address = CCD_ContractAddress.from_index(
@@ -723,6 +702,7 @@ async def get_token_balances_for_public_key_from_smart_wallet_contract(
     Raises:
         HTTPException: If the network is unsupported.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,

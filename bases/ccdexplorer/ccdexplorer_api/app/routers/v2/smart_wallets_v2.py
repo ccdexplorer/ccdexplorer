@@ -6,7 +6,11 @@
 # pyright: reportAssignmentType=false
 # pyright: reportPossiblyUnboundVariable=false
 # pyright: reportArgumentType=false
-from ccdexplorer.ccdexplorer_api.app.utils import await_await, apply_docstring_router_wrappers
+from ccdexplorer.ccdexplorer_api.app.utils import (
+    await_await,
+    apply_docstring_router_wrappers,
+    check_page_bounds,
+)
 from ccdexplorer.mongodb import Collections, MongoDB, MongoMotor, net_db
 from fastapi import APIRouter, Depends, Request, Security, HTTPException
 from fastapi.responses import JSONResponse
@@ -399,22 +403,11 @@ async def get_paginated_smart_wallets_txs(
     Raises:
         HTTPException: If the network is unsupported or pagination invalid.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     return await _get_paginated_smart_wallets_txs_non_route(

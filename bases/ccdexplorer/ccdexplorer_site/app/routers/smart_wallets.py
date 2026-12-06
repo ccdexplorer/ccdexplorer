@@ -34,6 +34,7 @@ from ccdexplorer.ccdexplorer_site.app.state import (
     get_user_detailsv2,
 )
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     PaginationRequest,
     calculate_skip,
     get_url_from_api,
@@ -87,8 +88,8 @@ async def get_public_key_events(
     index: int,
     subindex: int,
     public_key: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     tags: dict = Depends(get_labeled_accounts),
 ):
@@ -403,8 +404,8 @@ async def get_smart_wallets_overview_with_txs(
 async def ajax_last_txs_for_smart_wallets(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     tags: dict = Depends(get_labeled_accounts),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
 ):
