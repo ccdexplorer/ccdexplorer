@@ -1,3 +1,5 @@
+import datetime as dt
+
 from .utils import Utils, Queue
 from ccdexplorer.mongodb import Collections, MongoDB
 from ccdexplorer.tooter import TooterChannel, TooterType, Tooter
@@ -26,27 +28,29 @@ class SendToMongo(Utils):
         self.tooter: Tooter
         self.net: str
 
-        try:
-            ops: list = []
+        # Taken off the queues for this flush, and put back if it fails: they
+        # are idempotent upserts, so the next cycle simply tries them again.
+        taken: dict[Queue, list] = {}
+        for q in (Queue.special_events, Queue.transactions, Queue.blocks):  # blocks LAST
+            taken[q] = self.queues.get(q) or []
+            self.queues[q] = []
+        ops: list = [op for q in taken for op in taken[q]]
+        # Everything up to this height of the main run is in these ops (or
+        # in an earlier flush), and nothing queues between here and the write.
+        up_to = self.queued_up_to_height
 
-            for q in (Queue.special_events, Queue.transactions):
-                if self.queues.get(q):
-                    ops.extend(self.queues[q])
-                    self.queues[q] = []
-
-            # blocks LAST
-            if self.queues.get(Queue.blocks):
-                ops.extend(self.queues[Queue.blocks])
-                self.queues[Queue.blocks] = []
-
-            if not ops:
+        if ops:
+            try:
+                result: ClientBulkWriteResult = self.mongodb.connection.bulk_write(ops)
+            except Exception as e:
+                for q, kept in taken.items():
+                    self.queues[q] = kept + self.queues[q]
+                self.alert_flush_failure(e)
                 return
-
-            result: ClientBulkWriteResult = self.mongodb.connection.bulk_write(ops)
 
             if len(self.queues[Queue.block_heights]) == 1:
                 console.log(f"Sent to Mongo  : {self.queues[Queue.block_heights][0]:,.0f}")
-            else:
+            elif self.queues[Queue.block_heights]:
                 console.log(
                     f"Sent to Mongo   : {self.queues[Queue.block_heights][0]:,.0f} - {self.queues[Queue.block_heights][-1]:,.0f}"
                 )
@@ -56,25 +60,36 @@ class SendToMongo(Utils):
                 console.log(f"Matched:  {result.matched_count:,.0f}")
             if result.modified_count > 0:
                 console.log(f"Modified: {result.modified_count:,.0f}")
-
             self.queues[Queue.block_heights] = []
 
-            if len(self.queues[Queue.block_per_day]) > 0:
-                result2 = self.db[Collections.blocks_per_day].bulk_write(
-                    self.queues[Queue.block_per_day]
-                )
-                console.log(f"End of day: U {result2.upserted_count:5,.0f}")
-                self.queues[Queue.block_per_day] = []
+        if self.queues[Queue.block_per_day]:
+            per_day = self.queues[Queue.block_per_day]
+            self.queues[Queue.block_per_day] = []
+            try:
+                result2 = self.db[Collections.blocks_per_day].bulk_write(per_day)
+            except Exception as e:
+                self.queues[Queue.block_per_day] = per_day + self.queues[Queue.block_per_day]
+                self.alert_flush_failure(e)
+                return
+            console.log(f"End of day: U {result2.upserted_count:5,.0f}")
 
-        except Exception as e:
-            # pass
-            console.log(e)
-            self.tooter.relay(
-                channel=TooterChannel.NOTIFIER,
-                title="",
-                chat_id=int(ADMIN_CHAT_ID),  # type: ignore
-                body=f"Heartbeat on {self.net} send_to_mongo: {e}",
-                notifier_type=TooterType.MONGODB_ERROR,
-            )
+        self.last_flush_alert = None
+        if up_to is not None and (self.pointer_written is None or up_to > self.pointer_written):
+            self.log_last_processed_message_in_mongo(up_to)
+            self.pointer_written = up_to
 
-            # await asyncio.sleep(1)
+    def alert_flush_failure(self, e: Exception) -> None:
+        """Every failure to the console; to the admin chat at most once a
+        minute, since a failing flush is retried every half second."""
+        console.log(e)
+        now = dt.datetime.now(dt.UTC)
+        if self.last_flush_alert and (now - self.last_flush_alert).total_seconds() < 60:
+            return
+        self.last_flush_alert = now
+        self.tooter.relay(
+            channel=TooterChannel.NOTIFIER,
+            title="",
+            chat_id=int(ADMIN_CHAT_ID),  # type: ignore
+            body=f"Heartbeat on {self.net} send_to_mongo: {e}",
+            notifier_type=TooterType.MONGODB_ERROR,
+        )

@@ -69,13 +69,13 @@ class Utils:
             upsert=True,
         )
 
-    def log_last_processed_message_in_mongo(self, current_block_to_process: CCD_BlockInfo):
+    def log_last_processed_message_in_mongo(self, height: int):
         query = {"_id": HEARTBEAT_PROGRESS_DOCUMENT_ID}
         self.db[Collections.helpers].replace_one(
             query,
             {
                 "_id": HEARTBEAT_PROGRESS_DOCUMENT_ID,
-                "height": current_block_to_process.height,
+                "height": height,
             },
             upsert=True,
         )
