@@ -51,6 +51,23 @@ class _Aliases:
                 return dict(doc)
         return None
 
+    def aggregate(self, pipeline):
+        """Only the one claim_alias runs: the highest claimed alias."""
+        claimed = [d for d in self.docs if "claimed_by" in d]
+        top = max(claimed, key=lambda d: d["alias_id"], default=None)
+
+        class R:
+            async def to_list(self, length=None):
+                return [top] if top else []
+
+            def __await__(self):
+                async def me():
+                    return self
+
+                return me().__await__()
+
+        return R()
+
 
 class _Users:
     def __init__(self, docs=()):
