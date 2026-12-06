@@ -5,7 +5,6 @@ import re
 import shutil
 import subprocess
 import tarfile
-from pathlib import Path
 
 import ccdexplorer.grpc_client.wadze as wadze
 import httpx2 as httpx
@@ -24,6 +23,7 @@ from pymongo.collection import Collection
 from rich.console import Console
 
 from ccdexplorer.concordium_client import ConcordiumClient
+from ccdexplorer.ms_modules.verify_runtime import build_image_allowed
 
 
 console = Console()
@@ -34,6 +34,60 @@ _ANSI = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 #: A build prints pages of progress before the line that matters, and that
 #: line is at the end.
 EXPLANATION_CHARS = 500
+
+# The source archive and the build both belong to whoever deployed the
+# module, so every step that touches them is bounded.
+
+#: cargo-concordium itself refuses archives of 10 MiB and up.
+MAX_SOURCE_BYTES = 10 * 1024 * 1024
+MAX_UNPACKED_BYTES = 100 * 1024 * 1024
+MAX_ARCHIVE_MEMBERS = 10_000
+DOWNLOAD_TIMEOUT_S = 60
+BUILD_INFO_TIMEOUT_S = 60
+#: Longer than the docker wrapper's own timeout (verify_runtime), so that one
+#: fires first and removes the container; killing cargo would not.
+VERIFY_BUILD_TIMEOUT_S = 1200
+
+
+class SourceArchiveRefused(Exception):
+    """A source archive past one of the limits above."""
+
+
+async def download_source(url: str) -> bytes:
+    """The archive at `url`, read no further than MAX_SOURCE_BYTES."""
+    data = bytearray()
+    async with httpx.AsyncClient(follow_redirects=True, timeout=DOWNLOAD_TIMEOUT_S) as client:
+        async with client.stream("GET", url) as response:
+            response.raise_for_status()
+            async for chunk in response.aiter_bytes():
+                data += chunk
+                if len(data) >= MAX_SOURCE_BYTES:
+                    raise SourceArchiveRefused(
+                        f"the source archive is too large ({MAX_SOURCE_BYTES // 2**20} MiB or more)."
+                    )
+    return bytes(data)
+
+
+def unpack_source(archive_bytes: bytes, into: str) -> None:
+    """Extract the archive, after checking what it would unpack to.
+
+    The sizes are the ones the tar headers declare, which are also how much
+    data each member occupies, so the check reads no more than the limit.
+    """
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:*") as archive:
+        unpacked = 0
+        for count, member in enumerate(archive, start=1):
+            if count > MAX_ARCHIVE_MEMBERS:
+                raise SourceArchiveRefused(
+                    f"the source archive has too many files (more than {MAX_ARCHIVE_MEMBERS})."
+                )
+            unpacked += member.size
+            if unpacked > MAX_UNPACKED_BYTES:
+                raise SourceArchiveRefused(
+                    f"the source archive is too large unpacked "
+                    f"(more than {MAX_UNPACKED_BYTES // 2**20} MiB)."
+                )
+        archive.extractall(path=into, filter="data")
 
 
 def cargo_concordium_for(build_image: str | None) -> str:
@@ -198,236 +252,199 @@ class Module:
 
     async def verify_module(self, net: NET, concordium_client: ConcordiumClient, module_ref: str):
         """
-        Verifies a module by checking its build information and source code.
-        This asynchronous method performs the following steps:
-        1. Determines the appropriate database to use based on the network (mainnet or testnet).
-        2. Saves the module using the Concordium client.
-        3. Runs a subprocess to print the build information of the module.
-        4. Parses the build information to extract the build image, build command, and archive hash.
-        5. Checks if the source code link is present in the build information.
-        6. If the source code link is present, retrieves the source code from the link.
-        7. Extracts the source code and verifies it against the module using a subprocess.
-        8. Saves and sends the verification result.
+        Verifies a module against the source its build information links to,
+        and saves and sends the result.
+
+        1. Saves the module with the Concordium client.
+        2. Reads its embedded build information (image, command, archive hash,
+           source link) with `cargo concordium print-build-info`.
+        3. Refuses any build image that is not one of Concordium's, before
+           downloading anything.
+        4. Downloads the source archive once, within MAX_SOURCE_BYTES, and
+           unpacks it within MAX_UNPACKED_BYTES and MAX_ARCHIVE_MEMBERS.
+        5. Runs `cargo concordium verify-build` on that same archive
+           (`--source`), with a timeout. cargo runs the build through the
+           docker wrapper in verify_runtime, which sandboxes it.
+        6. Removes everything it wrote to tmp/, whatever the outcome.
+
         Args:
             net (NET): The network type (mainnet or testnet).
             concordium_client (ConcordiumClient): The Concordium client used to interact with the blockchain.
             module_ref (str): The reference ID of the module to verify.
-        Returns:
-            None: This method does not return any value. It performs actions and sends the verification result.
-        Raises:
-            httpx.HTTPError: If there is an HTTP error while retrieving the source code.
-            Exception: If there is an error during the extraction or verification process.
         """
         self.motor_mainnet: dict[Collections, AsyncCollection]
         self.motor_testnet: dict[Collections, AsyncCollection]
-        self.tooter: Tooter
-
-        file_path = Path(f"tmp/{module_ref}.out")
-        if file_path.exists():
-            file_path.unlink()
 
         db_to_use = self.motor_mainnet if net == NET.MAINNET else self.motor_testnet
+
+        # Absolute: cargo runs inside the unpacked source, where a relative
+        # path points nowhere. concordium_client.save_module writes the
+        # module to tmp/<ref>.out relative to the working directory.
+        module_path = os.path.abspath(f"tmp/{module_ref}.out")
+        archive_path = os.path.abspath(f"tmp/source_{module_ref}.archive")
+        source_dir = os.path.abspath(f"tmp/source_{module_ref}")
+        try:
+            verification = await self._verification_of(
+                net, concordium_client, module_ref, module_path, archive_path, source_dir
+            )
+        finally:
+            for leftover in (module_path, archive_path):
+                if os.path.exists(leftover):
+                    os.remove(leftover)
+            shutil.rmtree(source_dir, ignore_errors=True)
+        await self.save_and_send(net, module_ref, db_to_use, verification)
+
+    async def _verification_of(
+        self,
+        net: NET,
+        concordium_client: ConcordiumClient,
+        module_ref: str,
+        module_path: str,
+        archive_path: str,
+        source_dir: str,
+    ) -> ModuleVerification:
+        def failed(explanation: str, **fields) -> ModuleVerification:
+            return ModuleVerification(
+                verified=False,
+                verification_status="verified_failed",
+                verification_timestamp=dt.datetime.now().astimezone(dt.UTC),
+                explanation=explanation,
+                **fields,
+            )
+
+        if os.path.exists(module_path):
+            os.remove(module_path)
+        shutil.rmtree(source_dir, ignore_errors=True)
 
         try:
             concordium_client.save_module(net, module_ref)
         except Exception as e:
             print(f"EXCEPTION: {e}")
-            verification = ModuleVerification(
-                verified=False,
-                verification_status="verified_failed",
-                verification_timestamp=dt.datetime.now().astimezone(dt.UTC),
-                explanation=str(e),
+            return failed(
+                str(e),
                 build_image_used=None,
                 build_command_used=None,
                 archive_hash=None,
                 link_to_source_code=None,
                 source_code_at_verification_time="",
             )
-            await self.save_and_send(net, module_ref, db_to_use, verification)
-            return None
 
-        cargo_run = subprocess.run(
-            [
-                "cargo",
-                "concordium",
-                "print-build-info",
-                "--module",
-                f"tmp/{module_ref}.out",
-            ],
-            capture_output=True,
-            text=True,
-        )
-        ansi_escape = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
-        result = ansi_escape.sub("", cargo_run.stderr)
-        output_list = result.splitlines()
-        verification = None
-
-        if len(output_list) == 4:
-            build_image_used = output_list[0].split("used: ")[1].strip()
-            build_command_used = output_list[1].split("used: ")[1].strip()
-            archive_hash = output_list[2].split("archive: ")[1].strip()
-
-            if "source code: " not in output_list[3]:
-                verification = ModuleVerification(
-                    verified=False,
-                    verification_status="verified_failed",
-                    verification_timestamp=dt.datetime.now().astimezone(dt.UTC),
-                    explanation="No source code found.",
-                )
-                await self.save_and_send(net, module_ref, db_to_use, verification)
-                return None
-            else:
-                link_to_source_code = output_list[3].split("source code: ")[1].strip()
-                source_code_at_verification_time = ""
-
-                try:
-                    response = await httpx.AsyncClient().get(
-                        url=link_to_source_code, follow_redirects=True
-                    )
-                    response.raise_for_status()
-                except httpx.HTTPError as exc:
-                    print(f"HTTP Exception for {exc.request.url} - {exc}")
-                    verification = ModuleVerification(
-                        verified=False,
-                        verification_status="verified_failed",
-                        verification_timestamp=dt.datetime.now().astimezone(dt.UTC),
-                        explanation=f"HTTP Exception for {exc.request.url} - {exc}",
-                        build_image_used=build_image_used,
-                        build_command_used=build_command_used,
-                        archive_hash=archive_hash,
-                        link_to_source_code=link_to_source_code,
-                        source_code_at_verification_time="",
-                    )
-                    await self.save_and_send(net, module_ref, db_to_use, verification)
-                    return None
-                try:
-                    source_code_at_verification_time = response.content
-                    module_folder = tarfile.open(
-                        fileobj=io.BytesIO(source_code_at_verification_time), mode="r:*"
-                    )
-                    print(f"{link_to_source_code=} retrieved.")
-                    module_folder.extractall(path=f"tmp/source_{module_ref}", filter="data")
-                    module_name_on_disk = next(os.walk(f"tmp/source_{module_ref}"))[1][0]
-                    with open(
-                        f"tmp/source_{module_ref}/{module_name_on_disk}/src/lib.rs", "r"
-                    ) as file:
-                        source_code_at_verification_time = file.read()
-
-                except Exception as e:  # noqa: E722
-                    print(f"EXCEPTION: {e}")
-                    verification = ModuleVerification(
-                        verified=False,
-                        verification_status="verified_failed",
-                        verification_timestamp=dt.datetime.now().astimezone(dt.UTC),
-                        explanation=str(e),
-                        build_image_used=build_image_used,
-                        build_command_used=build_command_used,
-                        archive_hash=archive_hash,
-                        link_to_source_code=link_to_source_code,
-                        source_code_at_verification_time="",
-                    )
-                    await self.save_and_send(net, module_ref, db_to_use, verification)
-                    return None
-
-                print(
-                    f"{dt.datetime.now().astimezone(dt.UTC)}: Starting subprocess.run for verify-build..."
-                )
-
-                # Where concordium_client.save_module wrote it, made absolute:
-                # cargo runs inside the unpacked source, where a relative path
-                # points nowhere. It used to be worked out from this file's
-                # own location, which is a different directory.
-                module_path = os.path.abspath(f"tmp/{module_ref}.out")
-
-                source_dir = f"tmp/source_{module_ref}"
-                if os.path.exists(source_dir):
-                    shutil.rmtree(source_dir)
-                os.makedirs(source_dir, exist_ok=True)
-
-                try:
-                    module_folder.extractall(path=source_dir, filter="data")
-                    module_name_on_disk = next(os.walk(source_dir))[1][0]
-                    build_dir = os.path.join(source_dir, module_name_on_disk)
-
-                    # Run verify-build from source directory
-                    cargo_run = subprocess.run(
-                        [
-                            cargo_concordium_for(build_image_used),
-                            "concordium",
-                            "verify-build",
-                            "--module",
-                            module_path,
-                        ],
-                        capture_output=True,
-                        text=True,
-                        cwd=build_dir,  # Run from source directory
-                    )
-
-                except Exception as e:
-                    print(f"Build error: {str(e)}")
-                    verification = ModuleVerification(
-                        verified=False,
-                        verification_status="verified_failed",
-                        verification_timestamp=dt.datetime.now().astimezone(dt.UTC),
-                        explanation=str(e),
-                        build_image_used=build_image_used,
-                        build_command_used=build_command_used,
-                        archive_hash=archive_hash,
-                        link_to_source_code=link_to_source_code,
-                        source_code_at_verification_time="",
-                    )
-                    await self.save_and_send(net, module_ref, db_to_use, verification)
-                    return None
-
-                if cargo_run.returncode != 0:
-                    print(f"Error: {cargo_run.stderr}")
-                    verification = ModuleVerification(
-                        verified=False,
-                        verification_status="verified_failed",
-                        verification_timestamp=dt.datetime.now().astimezone(dt.UTC),
-                        explanation=verify_failure_explanation(cargo_run.stderr),
-                        build_image_used=build_image_used,
-                        build_command_used=build_command_used,
-                        archive_hash=archive_hash,
-                        link_to_source_code=link_to_source_code,
-                        source_code_at_verification_time="",
-                    )
-                    await self.save_and_send(net, module_ref, db_to_use, verification)
-                    return None
-
-                print(
-                    f"{dt.datetime.now().astimezone(dt.UTC)}: Subprocess.run for verify-build done."
-                )
-                result = ansi_escape.sub("", cargo_run.stderr)
-                output_list = result.splitlines()
-                verified = output_list[-1] == "Source and module match."
-
-                verification = ModuleVerification(
-                    verified=verified,
-                    verification_status="verified_success",
-                    verification_timestamp=dt.datetime.now().astimezone(dt.UTC),
-                    explanation=(
-                        "Source and module match."
-                        if verified
-                        else "Source and module do not match."
-                    ),
-                    build_image_used=build_image_used,
-                    build_command_used=build_command_used,
-                    archive_hash=archive_hash,
-                    link_to_source_code=link_to_source_code,
-                    source_code_at_verification_time=source_code_at_verification_time,
-                )
-                await self.save_and_send(net, module_ref, db_to_use, verification)
-        else:
-            verification = ModuleVerification(
-                verified=False,
-                verification_status="verified_failed",
-                verification_timestamp=dt.datetime.now().astimezone(dt.UTC),
-                explanation="No embedded build information found.",
+        try:
+            cargo_run = subprocess.run(
+                ["cargo", "concordium", "print-build-info", "--module", module_path],
+                capture_output=True,
+                text=True,
+                timeout=BUILD_INFO_TIMEOUT_S,
             )
-            await self.save_and_send(net, module_ref, db_to_use, verification)
+        except subprocess.TimeoutExpired:
+            return failed(
+                "Verification did not complete: reading the build information did not "
+                f"finish within {BUILD_INFO_TIMEOUT_S} seconds."
+            )
+        output_list = _ANSI.sub("", cargo_run.stderr).splitlines()
+
+        if len(output_list) != 4:
             print("No build info found.")
-            return None
+            return failed("No embedded build information found.")
+
+        build_image_used = output_list[0].split("used: ")[1].strip()
+        build_command_used = output_list[1].split("used: ")[1].strip()
+        archive_hash = output_list[2].split("archive: ")[1].strip()
+        if "source code: " not in output_list[3]:
+            return failed("No source code found.")
+        link_to_source_code = output_list[3].split("source code: ")[1].strip()
+        build = dict(
+            build_image_used=build_image_used,
+            build_command_used=build_command_used,
+            archive_hash=archive_hash,
+            link_to_source_code=link_to_source_code,
+            source_code_at_verification_time="",
+        )
+
+        if not build_image_allowed(build_image_used):
+            # The docker wrapper refuses it too; this says why, and saves the
+            # download.
+            return failed(
+                f"Verification did not complete: the build image {build_image_used} is not "
+                "one of Concordium's verifiable-build images, so it was not run.",
+                **build,
+            )
+
+        try:
+            archive_bytes = await download_source(link_to_source_code)
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            print(f"HTTP Exception for {link_to_source_code} - {exc}")
+            return failed(f"HTTP Exception for {link_to_source_code} - {exc}", **build)
+        except SourceArchiveRefused as refusal:
+            return failed(f"Verification did not complete: {refusal}", **build)
+        print(f"{link_to_source_code=} retrieved.")
+
+        try:
+            with open(archive_path, "wb") as f:
+                f.write(archive_bytes)
+            os.makedirs(source_dir, exist_ok=True)
+            unpack_source(archive_bytes, source_dir)
+            module_name_on_disk = next(os.walk(source_dir))[1][0]
+            build_dir = os.path.join(source_dir, module_name_on_disk)
+            with open(os.path.join(build_dir, "src", "lib.rs"), "r") as file:
+                source_code_at_verification_time = file.read()
+        except SourceArchiveRefused as refusal:
+            return failed(f"Verification did not complete: {refusal}", **build)
+        except Exception as e:
+            print(f"EXCEPTION: {e}")
+            return failed(str(e), **build)
+
+        print(
+            f"{dt.datetime.now().astimezone(dt.UTC)}: Starting subprocess.run for verify-build..."
+        )
+        try:
+            cargo_run = subprocess.run(
+                [
+                    cargo_concordium_for(build_image_used),
+                    "concordium",
+                    "verify-build",
+                    "--module",
+                    module_path,
+                    # The archive checked above, rather than cargo fetching
+                    # the link again and perhaps getting something else.
+                    "--source",
+                    archive_path,
+                ],
+                capture_output=True,
+                text=True,
+                cwd=build_dir,
+                timeout=VERIFY_BUILD_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            return failed(
+                "Verification did not complete: the build did not finish within "
+                f"{VERIFY_BUILD_TIMEOUT_S} seconds.",
+                **build,
+            )
+        except Exception as e:
+            print(f"Build error: {str(e)}")
+            return failed(str(e), **build)
+
+        if cargo_run.returncode != 0:
+            print(f"Error: {cargo_run.stderr}")
+            return failed(verify_failure_explanation(cargo_run.stderr), **build)
+
+        print(f"{dt.datetime.now().astimezone(dt.UTC)}: Subprocess.run for verify-build done.")
+        last_line = (_ANSI.sub("", cargo_run.stderr).splitlines() or [""])[-1]
+        verified = last_line == "Source and module match."
+        return ModuleVerification(
+            verified=verified,
+            verification_status="verified_success",
+            verification_timestamp=dt.datetime.now().astimezone(dt.UTC),
+            explanation=(
+                "Source and module match." if verified else "Source and module do not match."
+            ),
+            build_image_used=build_image_used,
+            build_command_used=build_command_used,
+            archive_hash=archive_hash,
+            link_to_source_code=link_to_source_code,
+            source_code_at_verification_time=source_code_at_verification_time,
+        )
 
     async def save_and_send(
         self,
