@@ -50,6 +50,7 @@ from ccdexplorer.grpc_client.CCD_Types import (
 from ccdexplorer.grpc_client.types_pb2 import VersionedModuleSource
 from ccdexplorer.mongodb import (
     Collections,
+    bson_safe,
     net_db,
 )
 from ccdexplorer.tooter import Tooter
@@ -889,11 +890,21 @@ class LoggedEvent:
                 )
         return LoggedEventFromTX(for_collection=d, for_ia=MongoTypeLoggedEventV2(**d))
 
+    @staticmethod
+    def _upsert(doc: dict) -> ReplaceOne:
+        """Every document this writer stores goes through here, BSON-safe.
+
+        A u64 in a logged event (a 5TARS timestamp, a CIS-8004 contract index)
+        can be wider than BSON's int64, and one such value made the block's
+        single bulk_write raise -- losing every other event of the block.
+        """
+        return ReplaceOne({"_id": doc["_id"]}, bson_safe(doc), True)
+
     def create_upsert_from(self, the_list: list[dict], use_action_indicator: bool = False):
         if len(the_list) > 0:
             if isinstance(the_list[0], dict):
                 if not use_action_indicator:
-                    return [ReplaceOne({"_id": x["_id"]}, x, True) for x in the_list]
+                    return [self._upsert(x) for x in the_list]
                 else:
                     # this is used to make sure CIS-5 tokens where the account
                     # token amount is 0, are deleted from the collection.
@@ -902,7 +913,7 @@ class LoggedEvent:
                         if item["action_type"] == "delete":
                             return_list.append(DeleteOne({"_id": item["_id"]}))
                         else:
-                            return_list.append(ReplaceOne({"_id": item["_id"]}, item, True))
+                            return_list.append(self._upsert(item))
                     return return_list
             else:
                 the_list_amended = []
@@ -913,12 +924,12 @@ class LoggedEvent:
                         repl_dict["_id"] = repl_dict["id"]
                         del repl_dict["id"]
                     the_list_amended.append(repl_dict)
-                return [ReplaceOne({"_id": x["_id"]}, x, True) for x in the_list_amended]
+                return [self._upsert(x) for x in the_list_amended]
         else:
             return []
 
     def create_upsert_from_dict(self, the_dict: dict):
-        return [ReplaceOne({"_id": k}, v, True) for k, v in the_dict.items()]
+        return [ReplaceOne({"_id": k}, bson_safe(v), True) for k, v in the_dict.items()]
 
     async def process_new_logged_events_from_block(
         self,

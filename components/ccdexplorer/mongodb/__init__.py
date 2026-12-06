@@ -5,6 +5,7 @@ from ccdexplorer.mongodb.core import (
     CollectionsUtilities,
     Collection,
     build_collection_identifier,
+    bson_safe,
     net_db,
 )
 
@@ -15,5 +16,6 @@ __all__ = [
     "CollectionsUtilities",
     "Collection",
     "build_collection_identifier",
+    "bson_safe",
     "net_db",
 ]
