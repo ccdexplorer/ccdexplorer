@@ -303,7 +303,9 @@ async def test_registrations_from_one_address_are_capped():
     results = []
     for i in range(site_auth.EMAIL_MAX_PER_IP + 3):
         req = _request(redis=redis)
-        results.append(await auth.register(req, _form(f"new{i}@example.org", "pw"), db))
+        results.append(
+            await auth.register(req, _form(f"new{i}@example.org", "a fine password"), db)
+        )
     created = [r for r in results if getattr(r, "status_code", None) == 303]
     assert len(created) == site_auth.EMAIL_MAX_PER_IP
     assert results[-1].status_code == 429

@@ -20,6 +20,7 @@ from ccdexplorer.ccdexplorer_api.app.routers.site_auth.site_auth import (
 )
 from ccdexplorer.ccdexplorer_api.app.security import (
     hash_password,
+    password_problem,
     manager,
     set_session_cookie,
     verify_password,
@@ -303,6 +304,18 @@ async def set_new_password_after_forgot(
     if password and reset_password_token:
         user = await get_user_by_reset_password_token(reset_password_token, db)
 
+    problem = password_problem(password) if user else None
+    if problem:
+        context = {
+            "request": request,
+            "env": environment,
+            "errors": [problem],
+            "reset_password_token": reset_password_token,
+        }
+        return request.app.state.templates.TemplateResponse(
+            request, "auth/reset_password.html", context
+        )
+
     if user:
         assert password is not None
         user.password = hash_password(password)
@@ -343,11 +356,21 @@ async def claim_alias(db: MongoMotor, api_account_id: str) -> tuple[int, str]:
     of a race simply moves on to the next.
 
     Running out is an answer, not an IndexError.
+
+    The search starts above the highest alias either an account holds or
+    anyone has claimed. Accounts from before claims existed hold aliases with
+    no claim on them; a claim that never became an account holds one with no
+    account. Starting above only one kind let the other wall the search in.
     """
-    pipeline = [{"$sort": {"alias_id": -1}}, {"$limit": 1}]
-    top = await (await db.utilities_db["api_users"].aggregate(pipeline)).to_list(length=1)
-    start = int(top[0]["alias_id"]) + 1 if top else 0
     aliases = db.utilities_db["api_aliases"]
+    highest = [{"$sort": {"alias_id": -1}}, {"$limit": 1}]
+    held = await (await db.utilities_db["api_users"].aggregate(highest)).to_list(length=1)
+    claimed = await (
+        await aliases.aggregate(
+            [{"$match": {"net": API_NET, "claimed_by": {"$exists": True}}}, *highest]
+        )
+    ).to_list(length=1)
+    start = max((int(doc["alias_id"]) + 1 for doc in held + claimed), default=0)
     for candidate in range(start, start + ALIAS_CLAIM_ATTEMPTS):
         claimed = await aliases.find_one_and_update(
             {"net": API_NET, "alias_id": candidate, "claimed_by": {"$exists": False}},
@@ -359,6 +382,14 @@ async def claim_alias(db: MongoMotor, api_account_id: str) -> tuple[int, str]:
             break  # past the last alias that exists
     raise HTTPException(
         status_code=503, detail="No account addresses are available right now. Please try later."
+    )
+
+
+async def release_alias(db: MongoMotor, alias_id: int, api_account_id: str) -> None:
+    """Hand back a claim that did not become an account. Only the claimant's."""
+    await db.utilities_db["api_aliases"].update_one(
+        {"net": API_NET, "alias_id": alias_id, "claimed_by": api_account_id},
+        {"$unset": {"claimed_by": ""}},
     )
 
 
@@ -380,33 +411,55 @@ async def register(
             "errors": ["please enter a valid email address."],
         }
         return request.app.state.templates.TemplateResponse(request, "auth/register.html", context)
+    problem = password_problem(form_data.password)
+    if problem:
+        context = {"request": request, "env": environment, "errors": [problem]}
+        return request.app.state.templates.TemplateResponse(request, "auth/register.html", context)
     ip = caller_ip(request)
     if await _too_many_attempts(request, "api-register-ip", ip, EMAIL_MAX_PER_IP):
         return _refused(request, "auth/register.html")
     await _record_attempt(request, "api-register-ip", ip, EMAIL_WINDOW_SECONDS)
     user = await get_user_by_email(form_data.username, db)
     if user is None:
+        # Hashed before an alias is claimed: bcrypt refuses a NUL byte and
+        # anything over 4096 bytes, and a refusal after the claim left the
+        # alias claimed by an account that would never exist.
+        try:
+            hashed = hash_password(form_data.password)
+        except ValueError:
+            context = {
+                "request": request,
+                "env": environment,
+                "errors": ["that password cannot be used. Please choose another."],
+            }
+            return request.app.state.templates.TemplateResponse(
+                request, "auth/register.html", context
+            )
         api_account_id = str(uuid4())
         next_alias_id, alias_account_id = await claim_alias(db, api_account_id)
-        user = User(
-            scope=API_URL,  # type: ignore
-            api_account_id=api_account_id,
-            alias_id=next_alias_id,
-            alias_account_id=alias_account_id,
-            token=str(uuid4()),
-            email=form_data.username,
-            password=hash_password(form_data.password),
-            plan_end_date=dt.datetime.now().astimezone(dt.UTC),
-        )
-        await db.utilities_db["api_users"].bulk_write(
-            [
-                ReplaceOne(
-                    {"_id": user.api_account_id},
-                    user.model_dump(exclude_none=True),
-                    upsert=True,
-                )
-            ]
-        )
+        try:
+            user = User(
+                scope=API_URL,  # type: ignore
+                api_account_id=api_account_id,
+                alias_id=next_alias_id,
+                alias_account_id=alias_account_id,
+                token=str(uuid4()),
+                email=form_data.username,
+                password=hashed,
+                plan_end_date=dt.datetime.now().astimezone(dt.UTC),
+            )
+            await db.utilities_db["api_users"].bulk_write(
+                [
+                    ReplaceOne(
+                        {"_id": user.api_account_id},
+                        user.model_dump(exclude_none=True),
+                        upsert=True,
+                    )
+                ]
+            )
+        except BaseException:
+            await release_alias(db, next_alias_id, api_account_id)
+            raise
         response = RedirectResponse(url="/account", status_code=303)
         set_session_cookie(response, user.token)
         return response

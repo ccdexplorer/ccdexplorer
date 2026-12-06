@@ -59,6 +59,27 @@ async def query_user(api_account_id: str, mongomotor: MongoMotor):
         )
 
 
+#: The policy for a password being chosen, never for one being checked:
+#: passwords stored before it still log in.
+PASSWORD_MIN_CHARACTERS = 8
+#: bcrypt reads no further; whatever comes after would never be checked.
+PASSWORD_MAX_BYTES = 72
+
+
+def password_problem(password: str) -> str | None:
+    """Why a new password cannot be used, as the form shows it, or None."""
+    if "\x00" in password:
+        return "that password cannot be used. Please choose another."
+    if len(password) < PASSWORD_MIN_CHARACTERS:
+        return f"please choose a password of at least {PASSWORD_MIN_CHARACTERS} characters."
+    if len(password.encode("utf-8")) > PASSWORD_MAX_BYTES:
+        return (
+            f"please choose a password of at most {PASSWORD_MAX_BYTES} characters"
+            " (fewer if it has accents or symbols)."
+        )
+    return None
+
+
 def hash_password(plaintext: str):
     """
     Hashes the plaintext password using bcrypt
