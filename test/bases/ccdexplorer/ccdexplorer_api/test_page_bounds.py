@@ -81,6 +81,11 @@ def test_a_negative_skip_is_refused():
     assert refused.value.status_code == 400
 
 
+def test_no_skip_at_all_passes():
+    """Some routes take skip as optional, so it arrives as None."""
+    check_page_bounds(_request(), 10, skip=None)
+
+
 # --- every route uses it ------------------------------------------------------
 
 
@@ -137,3 +142,27 @@ async def test_every_paged_route_refuses_a_bad_page_before_querying(module, name
             await answer
 
     assert refused.value.status_code == 400
+
+
+@pytest.mark.parametrize(("module", "name"), PAGED)
+async def test_a_route_called_without_skip_gets_past_the_page_check(module, name):
+    """The homepage asks for /transactions/last/10 without a skip. Comparing
+    the None that arrives with 0 raised a TypeError: a 500 for every visitor.
+
+    Getting past the check shows as the route reaching for its database.
+    """
+    routes = importlib.import_module(f"ccdexplorer.ccdexplorer_api.app.routers.{module}")
+    function = getattr(routes, name)
+    params = inspect.signature(function).parameters
+    if "skip" not in params or params["skip"].default is not None:
+        pytest.skip("this route always gets a skip")
+    args = _arguments(function, 10, 0)
+    del args["skip"]
+    for param_name, param in params.items():
+        if param.default is None and param_name != "skip":
+            args[param_name] = None
+
+    with pytest.raises(AssertionError, match="used a dependency"):
+        answer = function(**args)
+        if inspect.isawaitable(answer):
+            await answer
