@@ -381,3 +381,24 @@ def net_db(container, net):
     if key not in ("mainnet", "testnet", "devnet"):
         raise ValueError(f"Unknown net {net!r}")
     return getattr(container, key)
+
+
+#: BSON's widest integer is a signed 64-bit one.
+BSON_INT_MIN, BSON_INT_MAX = -(2**63), 2**63 - 1
+
+
+def bson_safe(value):
+    """A copy of `value` Mongo can store: every int BSON cannot hold, as text.
+
+    A u64 off the chain -- a timestamp, a contract index -- can be wider than
+    BSON's signed 64 bits, and pymongo then raises OverflowError while
+    encoding, which fails the whole bulk_write the document is part of.
+    Ints BSON can hold, bools included, are left exactly as they are.
+    """
+    if isinstance(value, dict):
+        return {key: bson_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [bson_safe(item) for item in value]
+    if isinstance(value, int) and not BSON_INT_MIN <= value <= BSON_INT_MAX:
+        return str(value)
+    return value
