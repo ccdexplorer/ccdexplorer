@@ -45,6 +45,7 @@ from ccdexplorer.ccdexplorer_site.app.state import (
     get_user_detailsv2,
 )
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     create_dict_for_tabulator_display_for_contracts,
     create_dict_for_tabulator_display_for_module_instances,
     get_url_from_api,
@@ -361,8 +362,8 @@ async def smart_contracts_overview_list(
 async def get_paginated_smart_contracts(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     # recurring: Recurring = Depends(get_recurring),
     tags: dict = Depends(get_labeled_accounts),
@@ -484,8 +485,8 @@ async def get_module_instances_tabulator(
     request: Request,
     net: str,
     module_ref: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     tags: dict = Depends(get_labeled_accounts),
 ):
@@ -663,8 +664,8 @@ async def get_contract_transactions_for_tabulator(
     net: str,
     instance_index: int,
     instance_subindex: int,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     sort_key: Optional[str] = Query("block_height"),
     direction: Optional[str] = Query("desc"),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),

@@ -16,6 +16,7 @@ from ccdexplorer.ccdexplorer_site.app.state import (
     get_user_detailsv2,
 )
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     get_url_from_api,
     round_x_decimal_with_comma,
     create_dict_for_tabulator_display_for_pools,
@@ -196,8 +197,8 @@ async def get_ajax_payday_passive(
 async def get_ajax_paydays_tabulator(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
 ):
     if net == "mainnet":
@@ -276,8 +277,8 @@ async def get_ajax_paydays_tabulator(
 @router.get("/mainnet/ajax_pools", response_class=HTMLResponse)
 async def get_ajax_pools(
     request: Request,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     sort_key: str = Query(),
     direction: str = Query(),
     tags: dict = Depends(get_labeled_accounts),
@@ -307,8 +308,8 @@ async def get_ajax_pools(
 async def get_ajax_passive_delegators(
     request: Request,
     t: int,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     tags: dict = Depends(get_labeled_accounts),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
 ):

@@ -7,6 +7,7 @@
 # pyright: reportPossiblyUnboundVariable=false
 # pyright: reportArgumentType=false
 from ccdexplorer.ccdexplorer_api.app.utils import (
+    check_page_bounds,
     failure,
     await_await,
     apply_docstring_router_wrappers,
@@ -165,22 +166,11 @@ async def get_paginated_token_current_holders(
     Raises:
         HTTPException: If the network is unsupported or pagination invalid.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -240,22 +230,11 @@ async def get_paginated_locks(
     Raises:
         HTTPException: If the network is unsupported or pagination invalid.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     now = dt.datetime.now(dt.timezone.utc)
@@ -318,22 +297,11 @@ async def get_paginated_token_locks(
     Raises:
         HTTPException: If the network is unsupported or pagination invalid.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)
@@ -480,22 +448,11 @@ async def get_paginated_lock_transactions(
         HTTPException: If the network is unsupported, the lock ID is malformed, or
             pagination invalid.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     try:
@@ -588,22 +545,11 @@ async def get_paginated_plt_transactions(
     Raises:
         HTTPException: If the network is unsupported or pagination invalid.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     db_to_use = net_db(mongomotor, net)

@@ -6,7 +6,11 @@
 # pyright: reportAssignmentType=false
 # pyright: reportPossiblyUnboundVariable=false
 # pyright: reportArgumentType=false
-from ccdexplorer.ccdexplorer_api.app.utils import failure, apply_docstring_router_wrappers
+from ccdexplorer.ccdexplorer_api.app.utils import (
+    failure,
+    apply_docstring_router_wrappers,
+    check_page_bounds,
+)
 from ccdexplorer.grpc_client.CCD_Types import CCD_BlockInfo
 from ccdexplorer.mongodb import (
     Collections,
@@ -49,6 +53,7 @@ async def get_last_blocks(
     Raises:
         HTTPException: If the network is unsupported or the query fails.
     """
+    check_page_bounds(request, limit)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
@@ -100,6 +105,7 @@ async def get_paginated_blocks(
     Raises:
         HTTPException: If the network is unsupported or the query fails.
     """
+    check_page_bounds(request, limit, skip)
     # validate network
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(

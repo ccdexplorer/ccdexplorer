@@ -9,7 +9,7 @@ from ccdexplorer.grpc_client.CCD_Types import (
 from ccdexplorer.site_user import SiteUser
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ccdexplorer.ccdexplorer_site.app.classes.dressingroom import (
     MakeUp,
@@ -24,6 +24,7 @@ from ccdexplorer.ccdexplorer_site.app.state import (
     get_user_detailsv2,
 )
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     create_dict_for_tabulator_display,
     get_url_from_api,
 )
@@ -67,8 +68,8 @@ class FilterItem(BaseModel):
 
 
 class TabulatorRequest(BaseModel):
-    page: int
-    size: int
+    page: int = Field(ge=1)
+    size: int = Field(ge=1, le=PAGE_SIZE_MAX)
     sort: Optional[list[SortItem]] = []
     filter: Optional[list[FilterItem]] = []
 

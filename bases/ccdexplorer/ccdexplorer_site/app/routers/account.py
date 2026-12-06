@@ -37,6 +37,7 @@ from ccdexplorer.ccdexplorer_site.app.state import (
 )
 from ccdexplorer.ccdexplorer_site.app import exports
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     account_link,
     add_account_info_to_cache,
     alias_account_id,
@@ -65,8 +66,8 @@ async def get_paginated_account_rewards(
     request: Request,
     net: str,
     account_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     # recurring: Recurring = Depends(get_recurring),
     tags: dict = Depends(get_labeled_accounts),
@@ -1208,8 +1209,8 @@ async def get_account_transactions_for_tabulator(
     net: str,
     account_id: str,
     total_rows: int,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     sort_key: Optional[str] = Query("block_height"),
     direction: Optional[str] = Query("desc"),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),

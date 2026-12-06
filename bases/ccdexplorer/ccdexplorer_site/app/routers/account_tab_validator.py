@@ -28,6 +28,7 @@ from ccdexplorer.ccdexplorer_site.app.state import (
     get_user_detailsv2,
 )
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     ccdexplorer_plotly_template,
     create_dict_for_tabulator_display,
     empty_chart_figure,
@@ -457,8 +458,8 @@ async def get_account_validator_transactions(
     request: Request,
     net: str,
     account_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     # recurring: Recurring = Depends(get_recurring),
     tags: dict = Depends(get_labeled_accounts),
@@ -541,8 +542,8 @@ async def get_validator_tally(
     request: Request,
     net: str,
     account_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     # recurring: Recurring = Depends(get_recurring),
 ):

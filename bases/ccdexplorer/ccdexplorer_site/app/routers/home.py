@@ -47,6 +47,7 @@ from ccdexplorer.ccdexplorer_site.app.state import (
     get_user_detailsv2,
 )
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     price_freshness,
     ccdexplorer_plotly_template,
     create_dict_for_tabulator_display,
@@ -714,8 +715,8 @@ async def ajax_last_txs(
 async def ajax_last_txs_own_page(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     tags: dict = Depends(get_labeled_accounts),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
 ):
@@ -781,8 +782,8 @@ async def ajax_last_txs_own_page(
 async def ajax_last_blocks_own_page(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
 ):
     if net not in ["mainnet", "testnet", "devnet"]:
@@ -955,8 +956,8 @@ async def ajax_last_transactions_since(
 async def ajax_last_accounts_own_page(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
 ):
     if net not in ["mainnet", "testnet", "devnet"]:

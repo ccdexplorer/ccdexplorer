@@ -78,6 +78,10 @@ s7 = SpaceSevenEvents()
 ACCESS_TOKEN_COOKIE = "access-token"
 ACCESS_TOKEN_MAX_AGE = 30 * 24 * 60 * 60  # 30 days, in seconds
 
+#: The largest page any table offers (the last entry of its size selector),
+#: and the api's own REQUEST_LIMIT. A larger page is not one a person asked for.
+PAGE_SIZE_MAX = 500
+
 
 def _access_cookie_secure(request: Request) -> bool:
     """Use Secure cookies whenever the site is served over https (not local dev)."""

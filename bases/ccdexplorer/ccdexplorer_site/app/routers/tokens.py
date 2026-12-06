@@ -30,6 +30,7 @@ from ccdexplorer.ccdexplorer_site.app.classes.dressingroom import (
 )
 from ccdexplorer.ccdexplorer_site.app.state import *
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     account_link,
     calculate_skip,
     create_dict_for_tabulator_display_for_cis2_token_holders,
@@ -47,7 +48,7 @@ from ccdexplorer.ccdexplorer_site.app.utils import (
 )
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 router = APIRouter()
 
@@ -178,8 +179,8 @@ async def get_paginated_cis2_nft_tokens(
     request: Request,
     net: str,
     tag: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     sort_key: Optional[str] = Query("last_height_processed"),
     direction: Optional[str] = Query("desc"),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
@@ -365,8 +366,8 @@ async def get_plt_token_holders_paginated(
     request: Request,
     net: str,
     token_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     tags: dict = Depends(get_labeled_accounts),
     # recurring: Recurring = Depends(get_recurring),
@@ -438,8 +439,8 @@ async def get_plt_locks_paginated(
     request: Request,
     net: str,
     token_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
 ):
     skip = (page - 1) * size
@@ -497,8 +498,8 @@ async def get_plt_lock_transactions_paginated(
     request: Request,
     net: str,
     lock_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     tags: dict = Depends(get_labeled_accounts),
 ):
@@ -645,8 +646,8 @@ async def show_plt_locks_global(
 async def get_plt_locks_global_paginated(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     status: str | None = Query(default=None),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
 ):
@@ -695,8 +696,8 @@ class FilterItem(BaseModel):
 
 
 class TabulatorRequest(BaseModel):
-    page: int
-    size: int
+    page: int = Field(ge=1)
+    size: int = Field(ge=1, le=PAGE_SIZE_MAX)
     sort: Optional[list[SortItem]] = []
     filter: Optional[list[FilterItem]] = []
 
@@ -984,8 +985,8 @@ async def get_cis2_token_holders_paginated(
     contract_index: int,
     contract_subindex: int,
     token_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     tags: dict = Depends(get_labeled_accounts),
     # recurring: Recurring = Depends(get_recurring),

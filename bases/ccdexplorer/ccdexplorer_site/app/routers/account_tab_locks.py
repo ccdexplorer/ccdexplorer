@@ -8,6 +8,7 @@ from ccdexplorer.env import environment
 
 from ccdexplorer.ccdexplorer_site.app.state import get_httpx_client
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     account_address_is_alias,
     create_dict_for_tabulator_display_for_account_plt_locks,
     get_url_from_api,
@@ -39,8 +40,8 @@ async def get_ajax_account_plt_locks(
     request: Request,
     net: str,
     account_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
 ):
     """

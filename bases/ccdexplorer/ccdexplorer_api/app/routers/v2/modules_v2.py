@@ -11,6 +11,7 @@ import datetime as dt
 from ccdexplorer.domain.generic import NET
 from ccdexplorer.ccdexplorer_api.app.state_getters import get_grpcclient, get_mongo_motor
 from ccdexplorer.ccdexplorer_api.app.utils import (
+    check_page_bounds,
     SEARCH_LIMIT,
     SEARCH_MAX_TIME_MS,
     apply_docstring_router_wrappers,
@@ -222,22 +223,11 @@ async def get_modules_list(
     Raises:
         HTTPException: If the network is unsupported or pagination invalid.
     """
+    check_page_bounds(request, limit, skip)
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
-        )
-
-    if skip < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Don't be silly. Skip must be greater than or equal to zero.",
-        )
-
-    if limit > request.app.REQUEST_LIMIT:
-        raise HTTPException(
-            status_code=400,
-            detail="Limit must be less than or equal to 100.",
         )
 
     result: list[str] = grpcclient.get_module_list(block_hash="last_final", net=NET(net))

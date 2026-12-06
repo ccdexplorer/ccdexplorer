@@ -6,7 +6,7 @@ import polars as polars
 from ccdexplorer.site_user import SiteUser
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ccdexplorer.env import environment
 
@@ -16,6 +16,7 @@ from ccdexplorer.ccdexplorer_site.app.state import (
     get_user_detailsv2,
 )
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     create_dict_for_tabulator_display_for_fungible_token,
     create_dict_for_tabulator_display_for_non_fungible_token,
     create_dict_for_tabulator_display_for_unverified_token,
@@ -59,8 +60,8 @@ class FilterItem(BaseModel):
 
 
 class TabulatorRequest(BaseModel):
-    page: int
-    size: int
+    page: int = Field(ge=1)
+    size: int = Field(ge=1, le=PAGE_SIZE_MAX)
     sort: Optional[list[SortItem]] = []
     filter: Optional[list[FilterItem]] = []
 
@@ -73,8 +74,8 @@ async def get_ajax_tokens_fungible_verified(
     request: Request,
     net: str,
     account_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     # recurring: Recurring = Depends(get_recurring),
     tags: dict = Depends(get_labeled_accounts),
@@ -129,8 +130,8 @@ async def get_ajax_tokens_non_fungible_verified(
     request: Request,
     net: str,
     account_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     # recurring: Recurring = Depends(get_recurring),
     tags: dict = Depends(get_labeled_accounts),
@@ -185,8 +186,8 @@ async def get_ajax_tokens_unverified(
     request: Request,
     net: str,
     account_id: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     # recurring: Recurring = Depends(get_recurring),
     tags: dict = Depends(get_labeled_accounts),

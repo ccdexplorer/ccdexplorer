@@ -8,6 +8,7 @@
 # pyright: reportArgumentType=false
 
 from ccdexplorer.ccdexplorer_api.app.utils import (
+    check_page_bounds,
     failure,
     SEARCH_LIMIT,
     SEARCH_MAX_TIME_MS,
@@ -106,6 +107,7 @@ async def get_paginated_contracts(
     Raises:
         HTTPException: If the network is unsupported or the query fails.
     """
+    check_page_bounds(request, limit, skip)
     # validate network
     if net not in ["mainnet", "testnet", "devnet"]:
         raise HTTPException(

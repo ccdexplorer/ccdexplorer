@@ -24,7 +24,7 @@ from ccdexplorer.site_user import SiteUser
 from dateutil.relativedelta import relativedelta
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ccdexplorer.ccdexplorer_site.app.classes.dressingroom import (
     MakeUp,
@@ -40,6 +40,7 @@ from ccdexplorer.ccdexplorer_site.app.state import (
     get_user_detailsv2,
 )
 from ccdexplorer.ccdexplorer_site.app.utils import (
+    PAGE_SIZE_MAX,
     PaginationRequest,
     calculate_skip,
     parse_slider_date,
@@ -70,8 +71,8 @@ class SortItem(BaseModel):
 async def get_protocol_transactions(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
     tags: dict = Depends(get_labeled_accounts),
 ):
@@ -234,8 +235,8 @@ async def business_accounts_page(
 async def ajax_business_accounts_tabulator(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     sort_key: Optional[str] = Query("last_height_processed"),
     direction: Optional[str] = Query("desc"),
     tags: dict = Depends(get_labeled_accounts),
@@ -368,8 +369,8 @@ async def chain_information(
 async def ajax_commitment_attributes_tabulator(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     tags: dict = Depends(get_labeled_accounts),
     # tags_community: dict = Depends(get_community_labeled_accounts),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
@@ -540,8 +541,8 @@ class PostDataTransfer(BaseModel):
     lte: str | int
     start_date: str
     end_date: str
-    page: int
-    size: int
+    page: int = Field(ge=1)
+    size: int = Field(ge=1, le=PAGE_SIZE_MAX)
     sort: Optional[list[SortItem]] = []
     current_page: Optional[str] = None
     memo: Optional[str] = None
@@ -834,8 +835,8 @@ class FilterItem(BaseModel):
 
 
 class TabulatorRequest(BaseModel):
-    page: int
-    size: int
+    page: int = Field(ge=1)
+    size: int = Field(ge=1, le=PAGE_SIZE_MAX)
     filter: Optional[list[FilterItem]] = []
 
 
@@ -1041,8 +1042,8 @@ async def accounts_scheduled_release(
 async def ajax_accounts_scheduled_release(
     request: Request,
     net: str,
-    page: int = Query(),
-    size: int = Query(),
+    page: int = Query(ge=1),
+    size: int = Query(ge=1, le=PAGE_SIZE_MAX),
     tags: dict = Depends(get_labeled_accounts),
     # tags_community: dict = Depends(get_community_labeled_accounts),
     httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
