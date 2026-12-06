@@ -956,6 +956,11 @@ async def request_sankey(
     )
 
 
+#: Each account in a cluster costs two api calls, made one after another, and
+#: people add accounts by hand. Fifty is far more than anyone assembles.
+CLUSTER_MAX_ACCOUNTS = 50
+
+
 class CombinedFlowParams(BaseModel):
     theme: str
     # Comma-separated list of account indexes (sent as a string to keep json-enc
@@ -967,9 +972,29 @@ class CombinedFlowParams(BaseModel):
     token: str = "CCD"
 
     def account_indexes(self) -> list[int]:
+        """The cluster's distinct account indexes, in the order given.
+
+        Raises ValueError, with a message for the page, for anything other
+        than at most CLUSTER_MAX_ACCOUNTS non-negative indexes. Counted before
+        parsing, so an oversized cluster costs nothing to refuse.
+        """
         if isinstance(self.accounts, list):
-            return self.accounts
-        return [int(x) for x in self.accounts.split(",") if x.strip()]
+            given = self.accounts
+        else:
+            given = [x for x in self.accounts.split(",") if x.strip()]
+        if len(given) > CLUSTER_MAX_ACCOUNTS:
+            raise ValueError(f"A cluster holds at most {CLUSTER_MAX_ACCOUNTS} accounts.")
+        indexes: list[int] = []
+        for value in given:
+            try:
+                index = int(value)
+            except ValueError:
+                raise ValueError(f"{str(value)[:20]!r} is not an account index.") from None
+            if index < 0:
+                raise ValueError(f"{index} is not an account index.")
+            if index not in indexes:
+                indexes.append(index)
+        return indexes
 
 
 @router.post(
@@ -1011,13 +1036,19 @@ async def request_combined_sankey(
 
     if net == "testnet":
         return _empty("Not available on testnet.")
-    accounts = post_params.account_indexes()
+    try:
+        accounts = post_params.account_indexes()
+    except ValueError as refusal:
+        return _empty(str(refusal))
     if not accounts:
         return _empty("Add at least one account to the cluster.")
 
     gte = post_params.gte
     if isinstance(gte, str):
-        gte = int(gte.replace(",", "").replace(".", "") or 0)
+        try:
+            gte = int(gte.replace(",", "").replace(".", "") or 0)
+        except ValueError:
+            return _empty("The lower limit must be a number.")
     start_date = post_params.start_date
     end_date = post_params.end_date
     token = post_params.token or "CCD"
