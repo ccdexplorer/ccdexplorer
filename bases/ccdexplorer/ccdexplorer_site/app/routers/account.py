@@ -972,6 +972,15 @@ async def request_sankey(
     )
 
 
+#: Each account in a cluster costs up to two api calls, and people add
+#: accounts by hand. Fifty is far more than anyone assembles.
+CLUSTER_MAX_ACCOUNTS = 50
+
+#: Those calls go out together, but only this many at a time: the api has
+#: two workers, and every other visitor waits on the same ones.
+CLUSTER_FETCH_CONCURRENCY = 6
+
+
 class CombinedFlowParams(BaseModel):
     theme: str
     # Comma-separated list of account indexes (sent as a string to keep json-enc
@@ -983,9 +992,38 @@ class CombinedFlowParams(BaseModel):
     token: str = "CCD"
 
     def account_indexes(self) -> list[int]:
+        """The cluster's distinct account indexes, in the order given.
+
+        Raises ValueError, with a message for the page, for anything other
+        than at most CLUSTER_MAX_ACCOUNTS non-negative indexes. Counted before
+        parsing, so an oversized cluster costs nothing to refuse.
+        """
         if isinstance(self.accounts, list):
-            return self.accounts
-        return [int(x) for x in self.accounts.split(",") if x.strip()]
+            given = self.accounts
+        else:
+            given = [x for x in self.accounts.split(",") if x.strip()]
+        if len(given) > CLUSTER_MAX_ACCOUNTS:
+            raise ValueError(f"A cluster holds at most {CLUSTER_MAX_ACCOUNTS} accounts.")
+        indexes: list[int] = []
+        for value in given:
+            try:
+                index = int(value)
+            except ValueError:
+                raise ValueError(f"{str(value)[:20]!r} is not an account index.") from None
+            if index < 0:
+                raise ValueError(f"{index} is not an account index.")
+            if index not in indexes:
+                indexes.append(index)
+        return indexes
+
+
+def _in_cluster_order(fetched: dict) -> list:
+    """Every account's answer, one after the other, in the cluster's order."""
+    combined: list = []
+    for result in fetched.values():
+        if result.ok and result.return_value:
+            combined.extend(result.return_value)
+    return combined
 
 
 @router.post(
@@ -1027,13 +1065,19 @@ async def request_combined_sankey(
 
     if net == "testnet":
         return _empty("Not available on testnet.")
-    accounts = post_params.account_indexes()
+    try:
+        accounts = post_params.account_indexes()
+    except ValueError as refusal:
+        return _empty(str(refusal))
     if not accounts:
         return _empty("Add at least one account to the cluster.")
 
     gte = post_params.gte
     if isinstance(gte, str):
-        gte = int(gte.replace(",", "").replace(".", "") or 0)
+        try:
+            gte = int(gte.replace(",", "").replace(".", "") or 0)
+        except ValueError:
+            return _empty("The lower limit must be a number.")
     start_date = post_params.start_date
     end_date = post_params.end_date
     token = post_params.token or "CCD"
@@ -1058,20 +1102,22 @@ async def request_combined_sankey(
 
     if token == "CCD":
         # Same per-account data the Flow tab uses (balance_movement + rewards).
+        api = f"{request.app.api_url}/v2/{net}/account"
+        urls: dict[str, str] = {}
+        for address in member_addresses:
+            urls[f"txs {address}"] = (
+                f"{api}/{address}/transactions-for-flow/{gte}/{start_date}/{end_date}"
+            )
+            urls[f"rewards {address}"] = f"{api}/{address}/rewards-for-flow/{start_date}/{end_date}"
+        fetched = await gather_from_api(urls, httpx_client, limit=CLUSTER_FETCH_CONCURRENCY)
+
         all_txs: list = []
         rewards_total = 0
         for address in member_addresses:
-            tx_result = await get_url_from_api(
-                f"{request.app.api_url}/v2/{net}/account/{address}/transactions-for-flow/{gte}/{start_date}/{end_date}",
-                httpx_client,
-            )
+            tx_result = fetched[f"txs {address}"]
             if tx_result.ok and tx_result.return_value:
                 all_txs.extend(tx_result.return_value)
-
-            rewards_result = await get_url_from_api(
-                f"{request.app.api_url}/v2/{net}/account/{address}/rewards-for-flow/{start_date}/{end_date}",
-                httpx_client,
-            )
+            rewards_result = fetched[f"rewards {address}"]
             if rewards_result.ok and rewards_result.return_value:
                 rewards_total += rewards_result.return_value
 
@@ -1087,14 +1133,16 @@ async def request_combined_sankey(
             governance_account = plt_info["token_state"]["module_state"]["governance_account"][
                 "account"
             ]
-            all_txs = []
-            for address in member_addresses:
-                tx_result = await get_url_from_api(
-                    f"{request.app.api_url}/v2/{net}/account/{address}/plt-transactions-for-flow/{token}/{gte}/{start_date}/{end_date}",
+            all_txs = _in_cluster_order(
+                await gather_from_api(
+                    {
+                        address: f"{request.app.api_url}/v2/{net}/account/{address}/plt-transactions-for-flow/{token}/{gte}/{start_date}/{end_date}"
+                        for address in member_addresses
+                    },
                     httpx_client,
+                    limit=CLUSTER_FETCH_CONCURRENCY,
                 )
-                if tx_result.ok and tx_result.return_value:
-                    all_txs.extend(tx_result.return_value)
+            )
             sankey.add_plt_txs_for_cluster(all_txs, governance_account)
         else:
             info_result = await get_url_from_api(
@@ -1113,14 +1161,16 @@ async def request_combined_sankey(
                 if token != "CCDOGE"
                 else f"{token_tag.contracts[0]}-01"
             )
-            all_events: list = []
-            for address in member_addresses:
-                tx_result = await get_url_from_api(
-                    f"{request.app.api_url}/v2/{net}/account/{address}/token-transactions-for-flow/{token_id}/{gte}/{start_date}/{end_date}",
+            all_events = _in_cluster_order(
+                await gather_from_api(
+                    {
+                        address: f"{request.app.api_url}/v2/{net}/account/{address}/token-transactions-for-flow/{token_id}/{gte}/{start_date}/{end_date}"
+                        for address in member_addresses
+                    },
                     httpx_client,
+                    limit=CLUSTER_FETCH_CONCURRENCY,
                 )
-                if tx_result.ok and tx_result.return_value:
-                    all_events.extend(tx_result.return_value)
+            )
             sankey.add_txs_for_cluster_for_token(
                 all_events, token_tag.decimals, token_tag.display_name
             )

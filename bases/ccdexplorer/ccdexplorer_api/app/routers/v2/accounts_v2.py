@@ -429,10 +429,23 @@ async def get_account_addresses(
 
     body = await request.body()
     if body and body != b"{}":
-        account_indexes = json.loads(body.decode("utf-8"))
-
+        try:
+            account_indexes = json.loads(body.decode("utf-8"))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Send a JSON list of account indexes.")
     else:
         account_indexes = []
+    # Straight into $in: anything but plain indexes would be read as an operator.
+    cap = request.app.REQUEST_LIMIT
+    if (
+        not isinstance(account_indexes, list)
+        or len(account_indexes) > cap
+        or not all(type(i) is int and i >= 0 for i in account_indexes)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Send a JSON list of at most {cap} account indexes.",
+        )
     db_to_use = net_db(mongomotor, net)
     error_message = None
     try:
