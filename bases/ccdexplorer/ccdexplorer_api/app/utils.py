@@ -128,15 +128,18 @@ def failure(status_code: int, message: str, error: object = None) -> HTTPExcepti
     return HTTPException(status_code=status_code, detail=message)
 
 
-def check_page_bounds(request, limit: int, skip: int = 0) -> None:
+def check_page_bounds(request, limit: int, skip: int | None = 0) -> None:
     """Refuse a page this api will not serve, before anything is queried.
 
     `limit` goes straight into `.limit()` and `to_list(length=...)`. Mongo
     reads a limit of 0 as no limit at all, and an uncapped one streams a
     whole collection into the worker, so both ends are refused here.
+
+    `skip` may be None: some routes take it as optional, and the homepage
+    leaves it out.
     """
     cap = request.app.REQUEST_LIMIT
-    if skip < 0:
+    if skip is not None and skip < 0:
         raise HTTPException(status_code=400, detail="Skip must be zero or more.")
     if not 1 <= limit <= cap:
         raise HTTPException(status_code=400, detail=f"Limit must be between 1 and {cap}.")
