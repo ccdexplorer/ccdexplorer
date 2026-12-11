@@ -109,6 +109,21 @@ async def tokens_fungible_tvl(
     )
 
 
+def notices_by_token(notices: list[dict] | None) -> dict[str, dict]:
+    """The API's token notices, keyed by token id for the templates."""
+    return {n["token_id"]: n for n in (notices or []) if n.get("token_id")}
+
+
+async def get_token_notices(request: Request, net: str) -> dict[str, dict]:
+    """Curated notices for this net. A failed call means no notices, never an
+    error page: the notice is an addition to the page, not part of it."""
+    api_result = await get_url_from_api(
+        f"{request.app.api_url}/v2/{net}/tokens/notices",
+        request.app.httpx_client,
+    )
+    return notices_by_token(api_result.return_value if api_result.ok else None)
+
+
 # @router.get("/{net}/cis-2-tokens")  # type:ignore
 @router.get("/{net}/tokens")  # type:ignore
 async def slash_tokens(
@@ -123,6 +138,7 @@ async def slash_tokens(
     )
     # tokens.html iterates this with .items() -- keep the failure fallback a dict
     plts = api_result.return_value if api_result.ok else {}
+    token_notices = await get_token_notices(request, net)
 
     user: SiteUser | None = await get_user_detailsv2(request)
     fungible_tokens_verified = None
@@ -163,6 +179,7 @@ async def slash_tokens(
             "request": request,
             "net": net,
             "user": user,
+            "token_notices": token_notices,
             "tags": tags,
             "fungible_tokens_verified": fungible_tokens_verified,
             "non_fungible_tokens_verified": non_fungible_tokens_verified,
@@ -804,6 +821,7 @@ async def show_plt(
     )
     plt_info = api_result.return_value if api_result.ok else None
     plt_info = CCD_TokenInfo(**plt_info) if plt_info else None
+    token_notice = (await get_token_notices(request, net)).get(token_id)
     request.state.api_calls = {}
     request.state.api_calls["PLT Info"] = (
         f"{request.app.api_docs_url}/docs#/Protocol-Level%20Token/get_plt_token_info"
@@ -815,6 +833,7 @@ async def show_plt(
         "net": net,
         "token_id": token_id,
         "plt_info": plt_info,
+        "token_notice": token_notice,
         "user": user,
         "ogp_title": og_title,
         "ogp_url": request.url._url,

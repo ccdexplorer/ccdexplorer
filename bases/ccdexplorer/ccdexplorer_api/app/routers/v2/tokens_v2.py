@@ -22,16 +22,19 @@ from ccdexplorer.mongodb import (
     MongoDB,
     MongoMotor,
     Collections,
+    CollectionsUtilities,
     net_db,
 )
+from ccdexplorer.domain.mongo import TokenNotice
 from ccdexplorer.ccdexplorer_api.app.state_getters import (
     get_mongo_motor,
     get_exchange_rates,
     get_mongo_db,
 )
 import math
+import time
 from typing import Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 router = APIRouter(tags=["Tokens"], prefix="/v2")
 API_KEY_HEADER = APIKeyHeader(name=API_KEY_HEADER_NAME)
@@ -258,3 +261,40 @@ async def search_tokens(
         db_to_use, Collections.tokens_tags, pipeline, maxTimeMS=SEARCH_MAX_TIME_MS
     )
     return result
+
+
+#: Seconds a net's notices are served from memory. The collection is edited by
+#: hand, rarely; every PLT page and the token list ask for it.
+TOKEN_NOTICES_TTL = 300
+_token_notices_cache: dict[str, tuple[float, list[dict]]] = {}
+
+
+@router.get("/{net}/tokens/notices", response_class=JSONResponse)
+async def get_token_notices(
+    request: Request,
+    net: str,
+    mongomotor: MongoMotor = Depends(get_mongo_motor),
+    api_key: str = Security(API_KEY_HEADER),
+) -> list[dict]:
+    """Curated notices on tokens of this net, such as a discontinuation.
+
+    A notice belongs to one token, by PLT id or CIS-2 tag. A document that
+    does not validate is skipped rather than failing the answer: they are
+    written by hand, and one typo must not take the token pages down.
+    """
+    cached = _token_notices_cache.get(net)
+    if cached and time.monotonic() - cached[0] < TOKEN_NOTICES_TTL:
+        return [dict(n) for n in cached[1]]
+
+    docs = await mongomotor.utilities[CollectionsUtilities.token_notices].find(
+        {"net": net}
+    ).to_list(length=None)
+    notices = []
+    for doc in docs:
+        try:
+            notices.append(TokenNotice(**doc).model_dump())
+        except ValidationError:
+            continue
+    _token_notices_cache[net] = (time.monotonic(), notices)
+    return [dict(n) for n in notices]
+

@@ -1,0 +1,11 @@
+{# A curated notice on a token, e.g. a discontinuation. Expects `token_notice`
+   (a TokenNotice as a dict) or nothing. The wording is the issuer's, so the
+   banner says so, and it stands without its source link: issuers' sites go
+   away (vnx.li announced its own closure for 16 December 2026). #}
+{% if token_notice %}
+<div class="alert alert-warning my-2" role="alert">
+    <b>{{ token_notice.label }}</b>{% if token_notice.date %} &middot; {{ token_notice.date }}{% endif %}
+    <div>{{ token_notice.text }}</div>
+    <div class="sm-text mt-1">Notice from the issuer{% if token_notice.source_name %}, {{ token_notice.source_name }}{% endif %}{% if token_notice.source_url %}: <a href="{{ token_notice.source_url }}" target="_blank" rel="noopener noreferrer nofollow">announcement</a>{% endif %}.</div>
+</div>
+{% endif %}

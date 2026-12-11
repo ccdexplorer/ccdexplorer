@@ -257,6 +257,7 @@ class CollectionsUtilities(Enum):
     preferences_explanations = "preferences_explanations"
     release_notes = "release_notes"
     token_api_translations = "token_api_translations"
+    token_notices = "token_notices"
     # use case management
     projects = "projects"
     usecases = "usecases"
