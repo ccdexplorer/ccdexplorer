@@ -888,6 +888,9 @@ async def get_all_cis2_contracts_for_public_key_from_smart_wallet_contract(
     pipeline = [
         {"$match": {"wallet_contract_address": wallet_contract_address}},
         {"$match": {"address_or_public_key": public_key}},
+        # A record of a CCD balance names no CIS-2 contract; grouped, it
+        # became a None in a list of contract addresses.
+        {"$match": {"cis2_token_contract_address": {"$ne": None}}},
         {"$group": {"_id": "$cis2_token_contract_address"}},
     ]
     result = list(

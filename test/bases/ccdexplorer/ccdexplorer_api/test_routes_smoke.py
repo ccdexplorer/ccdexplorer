@@ -18,6 +18,16 @@ UNUSED_ROUTES = {
     "POST /v2/mainnet/transactions/search/data/0/10",
 }
 
+# Routes left out on purpose, and why. Every other route is called. A route
+# with a path parameter that had no sample value used to be skipped without a
+# word -- 47 of 189 were -- and /v2/{net}/transactions/last/{count} was one of
+# them, so nothing noticed it answering every call without a skip with a 500.
+# That fed the front page's latest-transactions panel for four and a half hours
+# on 2026-12-06.
+NOT_SMOKED = {
+    "/v2/{net}/misc/ccd-ohlc/{interval}": "asks Kraken, a third party, on every uncached call",
+}
+
 
 def extract_path_param_names(route: APIRoute) -> list[str]:
     return [p.name for p in route.dependant.path_params]
@@ -64,7 +74,7 @@ def collect_smoke_cases(app):
     for r in app.routes:
         if not isinstance(r, APIRoute):
             continue
-        if r.include_in_schema is False:
+        if r.include_in_schema is False or r.path in NOT_SMOKED:
             continue
 
         url, missing = fill_path(r)
@@ -110,6 +120,24 @@ def pytest_generate_tests(metafunc):
         ]
 
         metafunc.parametrize("method,url,kwargs", params, ids=ids)
+
+
+def test_every_route_is_smoke_tested():
+    """A route the smoke test cannot fill in is a route it never calls."""
+    app = build_test_app()
+    routes = {r.path: r for r in app.routes if isinstance(r, APIRoute) and r.include_in_schema}
+
+    unfilled = {
+        path: fill_path(route)[1]
+        for path, route in routes.items()
+        if path not in NOT_SMOKED and fill_path(route)[1]
+    }
+
+    assert not unfilled, (
+        "Give these parameters a value in hand_picked_routes.SAMPLE_PATH_VALUES, "
+        f"or list the route in NOT_SMOKED with the reason: {unfilled}"
+    )
+    assert set(NOT_SMOKED) <= set(routes), "NOT_SMOKED names a route that no longer exists"
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -38,7 +38,29 @@ SAMPLE_PATH_VALUES = {
     "month": 10,
     "day": 5,
     "cis_standard": "CIS-2",
-    # add more as needed
+    # Every path parameter needs a value here, or its routes are never called:
+    # test_every_route_is_smoke_tested fails until it has one.
+    "count": 10,
+    "alias": "alias",
+    "index_hash": "72723",
+    "year_month": "2025-10",
+    "type": "delegator",
+    "request_type": "delegator",
+    "filter_type": "all",
+    "gte": "0",
+    "coin": "CCD",
+    "status": "open_for_all",
+    "collection": "all",
+    "filter": "transfers",
+    "tag": "wCCD",
+    "height": 30_000_000,
+    "item_id": "1",
+    "tokenID": "1",
+    "hours": 24,
+    "interval": "1h",
+    "wallet_contract_address_index": 9645,
+    "wallet_contract_address_subindex": 0,
+    "lock_id": "0",
 }
 
 # Optional query params (by route name or path)
