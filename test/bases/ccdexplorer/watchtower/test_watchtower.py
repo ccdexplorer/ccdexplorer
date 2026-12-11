@@ -359,33 +359,98 @@ async def test_a_member_in_a_bad_state_pages():
     assert any("has state DOWN" in m for m in tooter.paged)
 
 
-async def test_a_slow_ping_does_not_page():
-    """The one I would most regret paging on: PING_MS is a single fixed
-    threshold for a 1.4ms datacenter member and a 20ms member behind a
-    consumer line, and pingMs is an EWMA that has decayed by the time anyone
-    looks. It stays an inform.
-    """
-    core = _core()
-    tooter = FakeTooter()
-    wt = _wt(
-        core,
-        tooter=tooter,
-        mongodb=FakeMongo(
-            status={
-                "members": [
-                    _member("a"),
-                    _member("b", 2, "SECONDARY", ping=431),
-                    _member("c", 2, "SECONDARY"),
-                ]
-            },
-            hello={"primary": "a"},
-        ),
+def _ping_status(ping):
+    return FakeMongo(
+        status={
+            "members": [
+                _member("a"),
+                _member("b", 2, "SECONDARY", ping=ping),
+                _member("c", 2, "SECONDARY", ping=1),
+            ]
+        },
+        hello={"primary": "a"},
     )
 
-    await wt.check_mongo()
+
+async def _pings(wt, *pings):
+    """One check_mongo per reading, as the 60s schedule would run them."""
+    for ping in pings:
+        wt.mongodb = _ping_status(ping)
+        await wt.check_mongo()
+
+
+# The link from ccd-100 to ccd-10 crosses the internet: on 2026-12-11, 3000
+# pings lost 0.23% and peaked at 381ms on a 0.5ms path. Each blip pushed
+# ccd-10's pingMs over PING_MS for a minute or two, and with a message per
+# check that was a stream of "has ping of 411 ms" nobody could act on.
+
+
+async def test_a_single_slow_reading_is_not_reported():
+    core = _core()
+    tooter = FakeTooter()
+    wt = _wt(core, tooter=tooter)
+
+    await _pings(wt, 431, 5)
+
+    assert tooter.messages == []
+
+
+async def test_a_sustained_slow_ping_is_reported_once():
+    core = _core()
+    tooter = FakeTooter()
+    wt = _wt(core, tooter=tooter)
+
+    await _pings(wt, *[431] * (core.SLOW_PING_CHECKS + 5))
+
+    slow = [m for m in tooter.messages if "ping" in m]
+    assert len(slow) == 1
+    assert "431 ms" in slow[0]
+
+
+async def test_a_slow_ping_does_not_page():
+    """PING_MS is one fixed threshold for a datacenter member and a member
+    behind a consumer line, and pingMs is an EWMA that has decayed by the time
+    anyone looks. Sustained or not, it stays an inform."""
+    core = _core()
+    tooter = FakeTooter()
+    wt = _wt(core, tooter=tooter)
+
+    await _pings(wt, *[431] * core.SLOW_PING_CHECKS)
 
     assert any("431 ms" in m for m in tooter.messages)
     assert tooter.paged == []
+
+
+async def test_recovery_is_reported_once_after_a_reported_episode():
+    core = _core()
+    tooter = FakeTooter()
+    wt = _wt(core, tooter=tooter)
+
+    await _pings(wt, *[431] * core.SLOW_PING_CHECKS, 4, 3)
+
+    recovered = [m for m in tooter.messages if "back to" in m]
+    assert recovered == ["Watchtower: Member b ping back to 4 ms."]
+
+
+async def test_a_blip_that_was_never_reported_does_not_recover_either():
+    core = _core()
+    tooter = FakeTooter()
+    wt = _wt(core, tooter=tooter)
+
+    await _pings(wt, *[431] * (core.SLOW_PING_CHECKS - 1), 4)
+
+    assert tooter.messages == []
+
+
+async def test_a_new_episode_is_reported_again():
+    core = _core()
+    tooter = FakeTooter()
+    wt = _wt(core, tooter=tooter)
+
+    episode = [431] * core.SLOW_PING_CHECKS
+    await _pings(wt, *episode, 4, *episode)
+
+    assert len([m for m in tooter.messages if "431 ms" in m]) == 2
 
 
 async def test_a_failed_check_pages_rather_than_passing_silently():
