@@ -1,3 +1,5 @@
+import datetime as dt
+
 import httpx2 as httpx
 from ccdexplorer.mongodb import Collections, MongoDB, CollectionsUtilities
 
@@ -14,7 +16,6 @@ def perform_market_position_update(context, mongodb: MongoDB) -> dict:
         "Accepts": "application/json",
         "X-CMC_PRO_API_KEY": COIN_MARKET_CAP_API_KEY,
     }
-    context.log.info(f"Headers: {headers}")
     result = {}
     with httpx.Client(headers=headers) as client:
         response = client.get(url)
@@ -48,7 +49,9 @@ def perform_market_position_update(context, mongodb: MongoDB) -> dict:
                 dct = {
                     "_id": "USD/CCD",
                     "token": "CCD",
-                    "timestamp": dct["last_updated"],
+                    # A datetime, as the spot job writes it: this document is
+                    # shared, and the API's price route formats the timestamp.
+                    "timestamp": dt.datetime.fromisoformat(dct["last_updated"]),
                     "rate": dct["quote"]["USD"]["price"],
                     "source": "CoinMarketCap",
                 }

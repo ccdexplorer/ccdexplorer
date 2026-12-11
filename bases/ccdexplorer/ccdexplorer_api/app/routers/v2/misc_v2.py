@@ -333,6 +333,24 @@ def _eur_per_ccd(payload: dict) -> float | None:
     return 1_000_000 * denominator / numerator
 
 
+def _spot_moment(value) -> dt.datetime | None:
+    """The spot rate's timestamp as an aware datetime, or None.
+
+    Mongo hands back a datetime, but the `USD/CCD` document has also been
+    written with CoinMarketCap's `last_updated` as an ISO string, and the
+    route then answered 500 on `.strftime`. Anything that is not a time is
+    treated as no timestamp at all.
+    """
+    if isinstance(value, str):
+        try:
+            value = dt.datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    if not isinstance(value, dt.datetime):
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
+
+
 def _append_spot(points: list, spot_usd, spot_at, eur_usd) -> bool:
     """Close the series on the current market price. Returns whether it did.
 
@@ -552,7 +570,7 @@ async def get_ccd_price_series(
     # points before it are what they were.
     spot = (exchange_rates or {}).get("CCD") or {}
     spot_usd = spot.get("rate")
-    spot_at = spot.get("timestamp")
+    spot_at = _spot_moment(spot.get("timestamp"))
     ends_with_spot = _append_spot(points, spot_usd, spot_at, eur_usd)
 
     points = _thin(points, CCD_PRICE_MAX_POINTS)
