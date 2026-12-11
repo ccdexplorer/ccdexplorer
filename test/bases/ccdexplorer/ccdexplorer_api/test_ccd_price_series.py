@@ -367,3 +367,71 @@ def test_the_cache_ttl_is_short():
     """The series ends on the current spot price in the caller, so this only
     holds the daily points -- but a long ttl would still delay a new day."""
     assert 0 < misc_v2.CCD_PRICE_DAILY_CACHE_SECONDS <= 300
+
+
+# --- the spot timestamp can arrive as a string ---------------------------
+#
+# Two recurring jobs write the same `USD/CCD` document. The spot job stores a
+# datetime; the CoinMarketCap market-position job stored CMC's `last_updated`
+# as an ISO string. Until the next spot run the route then called
+# `.strftime` on a string and answered 500 (Sentry API-CCDEXPLORER-IO-AW,
+# 2026-12-09 03:02 and 23:02 UTC, on the year chart).
+
+
+class _Chain:
+    """find().sort().limit().to_list(), answering nothing."""
+
+    def find(self, *args, **kwargs):
+        return self
+
+    def sort(self, *args, **kwargs):
+        return self
+
+    def limit(self, *args, **kwargs):
+        return self
+
+    async def to_list(self, length=None):
+        return []
+
+    def __getitem__(self, _name):
+        return self
+
+
+async def _year_series(monkeypatch, spot: dict) -> dict:
+    yesterday = dt.datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    async def daily(_db, _start):
+        return [{"at": yesterday - dt.timedelta(days=1), "eur": 0.003}]
+
+    monkeypatch.setattr(misc_v2, "_daily_points", daily)
+    monkeypatch.setattr(misc_v2, "net_db", lambda _motor, _net: _Chain())
+    return await misc_v2.get_ccd_price_series(
+        request=None,
+        net="mainnet",
+        hours=8760,
+        mongomotor=None,
+        exchange_rates={"CCD": spot},
+        exchange_rates_historical={"EUR": {"2026-12-09": 1.16}},
+        api_key=None,
+    )
+
+
+async def test_a_string_spot_timestamp_does_not_break_the_series(monkeypatch):
+    """CoinMarketCap's `last_updated`, exactly as the market-position job
+    stored it."""
+    at = dt.datetime.now(UTC).replace(microsecond=0)
+    got = await _year_series(
+        monkeypatch,
+        {"rate": 0.0035, "timestamp": at.strftime("%Y-%m-%dT%H:%M:%S.000Z")},
+    )
+
+    assert got["spot_at"] == at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert got["ends_with_spot"] is True
+    assert got["series"][-1]["usd"] == 0.0035
+
+
+async def test_a_spot_timestamp_that_is_not_a_time_is_dropped(monkeypatch):
+    got = await _year_series(monkeypatch, {"rate": 0.0035, "timestamp": "soon"})
+
+    assert got["spot_at"] is None
+    assert got["ends_with_spot"] is False
