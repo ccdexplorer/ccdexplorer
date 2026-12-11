@@ -25,6 +25,8 @@
                         
                     <br/>
                     {{token.token_id}}
+                    {% set token_notice = (token_notices or {}).get(token.token_id) %}
+                    {% if token_notice %}<br/><span class="badge text-bg-warning">{{ token_notice.label }}</span>{% endif %}
                 </span>
                 <a class="stretched-link" href="/{{net}}/tokens/{{token.token_id}}"></a>
         </div>

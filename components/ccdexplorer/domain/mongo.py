@@ -686,6 +686,33 @@ class MongoTypeInvolvedContract(BaseModel):
     source_module: str
 
 
+class TokenNotice(BaseModel):
+    """A curated notice shown on a token's page, such as a discontinuation.
+
+    Kept by hand in utilities.token_notices, `_id` `<net>-<token_id>`. A PLT's
+    description comes from the issuer's own metadata, which the explorer shows
+    but does not edit, so a statement like "this token was discontinued" needs
+    its own place.
+
+    Attributes:
+        net: The network the token lives on.
+        token_id: The PLT id, or the CIS-2 tag, the notice belongs to.
+        label: A one- or two-word badge, e.g. "Discontinued".
+        text: The notice itself, as the issuer worded it.
+        date: When the notice took effect, YYYY-MM-DD.
+        source_name: Who made the statement.
+        source_url: Where they made it, if it is still online.
+    """
+
+    net: str
+    token_id: str
+    label: str
+    text: str
+    date: Optional[str] = None
+    source_name: Optional[str] = None
+    source_url: Optional[str] = None
+
+
 class ModuleVerification(BaseModel):
     """
     ModuleVerification represents the verification details of a module.
