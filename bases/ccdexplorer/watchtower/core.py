@@ -31,6 +31,13 @@ WATCHED_NETS: tuple[NET, ...] = (NET.MAINNET, NET.TESTNET)
 LAG_BLOCKS = 10
 SECONDARY_LAG_SECONDS = 600
 PING_MS = 250
+# Checks in a row a member must stay over PING_MS before it is reported. The
+# ccd-100 -> ccd-10 link crosses the internet and blips: on 2026-12-11 it lost
+# 0.23% of 3000 pings and peaked at 381ms on a 0.5ms path. pingMs is an EWMA
+# that carries each blip for a minute or two, and reporting every check above
+# the line sent a stream of messages nobody could act on. Three checks is
+# three minutes at CHECK_INTERVAL.
+SLOW_PING_CHECKS = 3
 
 
 class ReplicaSetMember(BaseModel):
@@ -62,6 +69,10 @@ class WatchTower:
         self.motormongo = motormongo
         self.admin_chat_id = admin_chat_id
         self.watched_nets = tuple(watched_nets)
+        # Per member: consecutive checks over PING_MS, and whether this
+        # episode has been reported, so it is reported once and its end too.
+        self._slow_ping_checks: dict[str, int] = {}
+        self._slow_ping_reported: set[str] = set()
 
     def inform(self, message: str) -> None:
         """One alert, to be read when convenient. Telegram only.
@@ -134,6 +145,26 @@ class WatchTower:
         if behind >= LAG_BLOCKS:
             self.inform(f"Bot lagging {behind} blocks.")
 
+    def _check_ping(self, member: ReplicaSetMember) -> None:
+        """Report a slow member once per episode, and when it recovers."""
+        if member.pingMs is None:
+            return
+        name = member.name
+        if member.pingMs > PING_MS:
+            checks = self._slow_ping_checks.get(name, 0) + 1
+            self._slow_ping_checks[name] = checks
+            if checks >= SLOW_PING_CHECKS and name not in self._slow_ping_reported:
+                self._slow_ping_reported.add(name)
+                self.inform(
+                    f"Member {name} has ping of {member.pingMs} ms to primary "
+                    f"(over {PING_MS} ms for {checks} checks)."
+                )
+            return
+        self._slow_ping_checks.pop(name, None)
+        if name in self._slow_ping_reported:
+            self._slow_ping_reported.discard(name)
+            self.inform(f"Member {name} ping back to {member.pingMs} ms.")
+
     async def check_mongo(self) -> None:
         try:
             status = self.mongodb.connection.admin.command("replSetGetStatus")
@@ -157,8 +188,7 @@ class WatchTower:
                 return
 
             for member in output.members:
-                if member.pingMs and member.pingMs > PING_MS:
-                    self.inform(f"Member {member.name} has ping of {member.pingMs} ms to primary.")
+                self._check_ping(member)
                 if member.state not in (1, 2):
                     self.alert(
                         f"Member {member.name} has state {member.stateStr}.",
