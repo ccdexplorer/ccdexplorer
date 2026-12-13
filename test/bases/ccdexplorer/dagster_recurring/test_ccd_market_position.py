@@ -97,3 +97,23 @@ def test_the_api_key_is_not_logged(monkeypatch):
     _, lines = _run(monkeypatch)
 
     assert not any("cmc-secret-key-1234" in line for line in lines)
+
+
+def test_the_asset_materializes_with_a_datetime_in_its_document(monkeypatch):
+    """The datetime that fixed the API went on into the asset's metadata,
+    which Dagster requires to be JSON, so every run failed after the write
+    (DagsterInvalidMetadata, every 10 minutes from the 2026-12-11 deploy)."""
+    import dagster as dg
+
+    from ccdexplorer.dagster_recurring.src.market_position import market_position
+
+    monkeypatch.setattr(job.httpx, "Client", _Client)
+    monkeypatch.setattr(job, "COIN_MARKET_CAP_API_KEY", "cmc-secret-key-1234")
+    mongodb = SimpleNamespace(mainnet=_AnyKey(_Collection()), utilities=_AnyKey(_Collection()))
+    resource = SimpleNamespace(get_client=lambda: mongodb)
+
+    result = dg.materialize(
+        [market_position], resources={"mongo_resource": resource}, raise_on_error=False
+    )
+
+    assert result.success
