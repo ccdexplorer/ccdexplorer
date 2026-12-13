@@ -1,3 +1,5 @@
+import json
+
 import dagster as dg
 
 from ..recurring.update_ccd_market_position import perform_market_position_update
@@ -19,7 +21,9 @@ def market_position(
     if dct is None:
         raise Exception("perform_market_position_update() returned None")
 
-    context.add_asset_metadata({"dct": dct})
+    # Metadata must be JSON, and the document holds a datetime since the
+    # timestamp is stored as one; the document itself is returned unchanged.
+    context.add_asset_metadata({"dct": json.loads(json.dumps(dct, default=str))})
     return dct
 
 
