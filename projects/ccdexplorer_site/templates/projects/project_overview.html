@@ -2,6 +2,7 @@
 {% block content %}
 {% include 'base/search_bar_non_home_inclusion.html' %}
 <h4>Project: {{project.display_name}}</h4>
+{% if project.description %}<p>{{ project.description }}</p>{% endif %}
 <p>Go to <a href="{{project.url}}">{{project.url}}</a> to learn more.</p>
 <br/><br/>
 <h5>Account Addresses</h5>
