@@ -1950,7 +1950,7 @@ X402_KINDS = {
     "refund": ("x402 refund", "bi-receipt-cutoff"),
     "anchor": ("x402 Trust Index anchor", "bi-patch-check"),
 }
-X402_COLOR = "#EE9B54"
+X402_COLOR = "#9D7CF7"
 
 
 class X402(BaseModel):
