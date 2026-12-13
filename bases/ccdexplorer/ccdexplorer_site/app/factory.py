@@ -1177,6 +1177,7 @@ def create_app(app_settings: AppSettings) -> FastAPI:
         app.templates.env.filters["datetime_regular_parse"] = datetime_regular_parse  # noqa: F405
         app.templates.env.filters["micro_ccd_display"] = micro_ccd_display  # noqa: F405
         app.templates.env.filters["tx_type_translator"] = tx_type_translator  # noqa: F405
+        app.templates.env.filters["x402"] = x402_for_tx  # noqa: F405
         app.templates.env.filters["account_link"] = account_link  # noqa: F405
         app.templates.env.filters["block_height_link"] = block_height_link  # noqa: F405
         app.templates.env.filters["block_hash_link"] = block_hash_link  # noqa: F405

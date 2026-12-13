@@ -58,6 +58,16 @@ function txTypeFormatter(cell){
     icon = `<i title="Sponsored Account Transaction" style="color:#F6DB9A;" class="bi bi-people-fill"></i> ${icon}`;
   }
 
+  // Same map as X402_KINDS in the site's utils.py.
+  const x402 = {
+    payment: ["x402 payment", "bi-receipt"],
+    refund: ["x402 refund", "bi-receipt-cutoff"],
+    anchor: ["x402 Trust Index anchor", "bi-patch-check"],
+  }[row.x402];
+  if (x402) {
+    icon = `<i title="${x402[0]}" style="color:#EE9B54;" class="bi ${x402[1]}"></i> ${icon}`;
+  }
+
   return `${icon} <span class="tx_type text-secondary-emphasis">${map.display_str}</span>`;
 }
 

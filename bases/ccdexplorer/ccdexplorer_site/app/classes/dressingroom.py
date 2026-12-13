@@ -813,7 +813,9 @@ class MakeUp:
                     dct.update({"start_1": effects.account_transfer.amount, "memo": memo})
                     # dct feeds the CSV export and keeps the memo as it is; the
                     # page prints with |safe and gets it escaped.
-                    memo = memo_for_display(effects.account_transfer.memo)
+                    memo = memo_for_display(
+                        effects.account_transfer.memo, x402_checkout_url(self.transaction)
+                    )
                     self.to_account = effects.account_transfer.receiver
                     self.from_account = t.account_transaction.sender
 
@@ -947,7 +949,9 @@ class MakeUp:
                             ),
                         }
                     )
-                    memo = memo_for_display(effects.transferred_with_schedule.memo)
+                    memo = memo_for_display(
+                        effects.transferred_with_schedule.memo, x402_checkout_url(self.transaction)
+                    )
                     self.to_account = effects.transferred_with_schedule.receiver
                     dct.update({"to_account": self.to_account})
 
@@ -1665,7 +1669,9 @@ class MakeUp:
             plt_display = plt_token_id if not display_name else markupsafe.escape(display_name)
             plt_string = f'PLT: <a href="/{self.net}/tokens/{plt_token_id}"><span class="ccd">{plt_display}</span></a>'
             if event.transfer_event:
-                memo = memo_for_display(event.transfer_event.memo)
+                memo = memo_for_display(
+                    event.transfer_event.memo, x402_checkout_url(self.transaction)
+                )
                 self.additional_info["amount"] = int(event.transfer_event.amount.value)
                 new_event = EventType(
                     f"Transferred {token_amount_using_decimals_rounded(int(event.transfer_event.amount.value), decimals)} from {account_link(event.transfer_event.from_.account, self.net, user=self.user, tags=self.tags, app=self.makeup_request.app)} to {account_link(event.transfer_event.to.account, self.net, user=self.user, tags=self.tags, app=self.makeup_request.app)}",
@@ -1756,7 +1762,9 @@ class MakeUp:
             }
 
             if event.transfer_event:
-                memo = memo_for_display(event.transfer_event.memo)
+                memo = memo_for_display(
+                    event.transfer_event.memo, x402_checkout_url(self.transaction)
+                )
                 self.additional_info["amount"] = int(event.transfer_event.amount.value)
                 amount_str = token_amount_using_decimals_rounded(
                     int(event.transfer_event.amount.value), decimals

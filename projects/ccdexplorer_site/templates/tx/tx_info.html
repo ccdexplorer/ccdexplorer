@@ -41,14 +41,14 @@
         <tr class="table-row-line-height sm-text">
             <td class="text-start">Transaction Type</td>
             <td class="text-end">
-                {{tx.type.contents|tx_type_translator("icon", tx.account_transaction.sponsor)|safe}} 
+                {{tx.type.contents|tx_type_translator("icon", tx.account_transaction.sponsor, tx|x402)|safe}} 
                 <span class="text-secondary-emphasis">{{tx.type.contents|tx_type_translator("display")|safe}}</span></td>
         </tr>
         {%endif%}
     {% elif tx.update %}
         <tr class="table-row-line-height sm-text">
             <td class="text-start">Transaction Type</td>
-            <td class="text-end">{{tx.type.contents|tx_type_translator("icon", tx.account_transaction.sponsor)|safe}} 
+            <td class="text-end">{{tx.type.contents|tx_type_translator("icon", tx.account_transaction.sponsor, tx|x402)|safe}} 
                 <span class="text-secondary-emphasis">{{tx.type.contents|tx_type_translator("display")|safe}}</span></td>
         </tr>
 
