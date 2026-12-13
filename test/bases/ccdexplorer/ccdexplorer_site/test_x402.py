@@ -337,3 +337,16 @@ def test_the_header_shows_the_trust_index_badge():
 
 def test_the_header_of_an_ordinary_transfer_has_no_badge():
     assert "x402" not in _header(_transfer(None))
+
+
+def test_a_refund_icon_is_a_different_shape_from_a_payment_icon():
+    """bi-receipt-cutoff is bi-receipt with a torn edge, which is invisible at
+    listing size: a refund read as a payment until hovered."""
+    import re
+
+    def shape(kind):
+        tx = _transfer(_memo(RECEIPT if kind == "payment" else REFUND))
+        return re.search(r'class="bi (bi-[a-z-]+)"', x402_for_tx(tx).icon).group(1)
+
+    payment, refund = shape("payment"), shape("refund")
+    assert not refund.startswith(payment) and not payment.startswith(refund)

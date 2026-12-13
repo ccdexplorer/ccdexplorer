@@ -1947,7 +1947,7 @@ FZTI_HEX = b"FZTI".hex()
 #: txTypeFormatter in tabulator-custom-formatters.html keeps the same map.
 X402_KINDS = {
     "payment": ("x402 payment", "bi-receipt"),
-    "refund": ("x402 refund", "bi-receipt-cutoff"),
+    "refund": ("x402 refund", "bi-arrow-counterclockwise"),
     "anchor": ("x402 Trust Index anchor", "bi-patch-check"),
 }
 X402_COLOR = "#9D7CF7"
