@@ -18,5 +18,9 @@
                 <span class="ms-2 text-danger">Rejected</span>{%endif%}
             {% else %}
              <span class="ms-2 text-success">Success</span>            {%endif%}
+    {% set x402 = tx|x402 %}
+    {% if x402 %}
+        <span class="badge ms-2" style="background-color:#9D7CF7;color:#0A0A0A;">{{ x402.label }}</span>
+    {% endif %}
 </div>      
         </div>

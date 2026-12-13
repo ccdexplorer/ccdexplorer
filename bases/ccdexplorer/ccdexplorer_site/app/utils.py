@@ -561,7 +561,10 @@ def tx_type_translation_for_js():
 
 
 def tx_type_translator(
-    tx_type_contents: str, request_type: str, sponsor: CCD_SponsorDetails | None = None
+    tx_type_contents: str,
+    request_type: str,
+    sponsor: CCD_SponsorDetails | None = None,
+    x402: "X402 | None" = None,
 ) -> str | None:
     result = tx_type_translation.get(tx_type_contents, None)
     if result is None and "-" in tx_type_contents:
@@ -594,12 +597,13 @@ def tx_type_translator(
                 icon = '<img class="tiny-logo" src="/static/logos/small-logo-grey.png" alt="small-logo" height="16px" width="16px">'
 
             if sponsor and result.category != TypeContentsCategories.chain:
-                return (
+                icon = (
                     '<i title="Sponsored Account Transaction" style="color:#F6DB9A;" class="bi bi-people-fill"></i> '
                     + icon
                 )
-            else:
-                return icon
+            if x402:
+                icon = f"{x402.icon} {icon}"
+            return icon
         else:
             return result.display_str
 
@@ -1925,26 +1929,149 @@ def decode_memo(hex: str):
 #: A payment receipt reference in the x402 protocol, which is what a memo of
 #: this shape carries. All of it or none of it: a memo that merely mentions
 #: x402r is somebody's free text.
-X402_RECEIPT = re.compile(r"x402r:[0-9a-f]{64}")
+#: A receipt of either kind: a payment's, or a refund's naming the payment.
+X402_RECEIPT = re.compile(r"(x402r|x402refund):([0-9a-f]{64})")
 
 X402_EXPLAINER_URL = "https://www.concordium.com/article/x402-explained-agentic-payments-identity"
 
+#: Fizzl, the x402 facilitator on mainnet. Its checkout page knows only the
+#: transactions this account sponsored and answers 404 for any other, so the
+#: link is offered on its sponsorship and nothing else.
+FIZZL_SPONSOR = "4HxSuKYFJw4wZaDFt3buyTTX7kogz3SxWTnXwvBDAHbq9poqQJ"
+FIZZL_CHECKOUT_URL = "https://checkout.fizzl.eu/transactions/"
+#: Anyone can register data starting "FZTI"; only this account's is the index.
+FIZZL_ANCHOR = "3t4YnWTTYwqLNQHcrYvE5bQWtgkfx8gMNwwm1dRbi61ofFURpp"
+FZTI_HEX = b"FZTI".hex()
 
-def memo_for_display(memo_hex: str | None) -> str | None:
+#: What each kind is called, and the icon it gets beside the transaction type.
+#: txTypeFormatter in tabulator-custom-formatters.html keeps the same map.
+X402_KINDS = {
+    "payment": ("x402 payment", "bi-receipt"),
+    "refund": ("x402 refund", "bi-receipt-cutoff"),
+    "anchor": ("x402 Trust Index anchor", "bi-patch-check"),
+}
+X402_COLOR = "#9D7CF7"
+
+
+class X402(BaseModel):
+    kind: typing.Literal["payment", "refund", "anchor"]
+    checkout_url: Optional[str] = None
+
+    @property
+    def label(self) -> str:
+        return X402_KINDS[self.kind][0]
+
+    @property
+    def icon(self) -> str:
+        label, icon = X402_KINDS[self.kind]
+        return f'<i title="{label}" style="color:{X402_COLOR};" class="bi {icon}"></i>'
+
+
+def _memo_fields(decoded) -> dict | None:
+    """A memo that is a flat JSON object, as that object; None otherwise.
+
+    Flat because each field becomes a line of text; a memo with anything
+    nested in it is shown the way every other memo is.
+    """
+    if isinstance(decoded, str) and decoded.lstrip().startswith("{"):
+        try:
+            decoded = json.loads(decoded)
+        except ValueError:
+            return None
+    if not isinstance(decoded, dict) or not decoded:
+        return None
+    if not all(isinstance(v, (str, int, float, bool)) or v is None for v in decoded.values()):
+        return None
+    return decoded
+
+
+def x402_receipt(decoded) -> re.Match | None:
+    """The receipt a decoded memo carries, whole, or None.
+
+    All of it or none of it: either the memo is the receipt, or it is a JSON
+    object whose `receipt` field is. A memo that merely mentions one is
+    somebody's free text.
+    """
+    if isinstance(decoded, str) and (match := X402_RECEIPT.fullmatch(decoded)):
+        return match
+    fields = _memo_fields(decoded)
+    receipt = fields.get("receipt") if fields else None
+    return X402_RECEIPT.fullmatch(receipt) if isinstance(receipt, str) else None
+
+
+def x402_checkout_url(tx) -> str | None:
+    """Fizzl's checkout page for this transaction, if Fizzl sponsored it."""
+    at = getattr(tx, "account_transaction", None)
+    if at is None or at.sponsor is None or at.sponsor.sponsor != FIZZL_SPONSOR:
+        return None
+    return f"{FIZZL_CHECKOUT_URL}{tx.hash}"
+
+
+def _memos(effects):
+    if effects.account_transfer and effects.account_transfer.memo:
+        yield effects.account_transfer.memo
+    if effects.transferred_with_schedule and effects.transferred_with_schedule.memo:
+        yield effects.transferred_with_schedule.memo
+    if effects.token_update_effect:
+        for event in effects.token_update_effect.events:
+            if event.transfer_event and event.transfer_event.memo:
+                yield event.transfer_event.memo
+
+
+def x402_for_tx(tx) -> X402 | None:
+    """Whether this transaction is an x402 payment, refund or Trust Index
+    anchor, and where Fizzl shows it; None for everything else."""
+    at = getattr(tx, "account_transaction", None)
+    if at is None or at.effects is None:
+        return None
+    effects = at.effects
+    if effects.data_registered is not None:
+        if at.sender == FIZZL_ANCHOR and effects.data_registered.lower().startswith(FZTI_HEX):
+            return X402(kind="anchor")
+        return None
+    for memo in _memos(effects):
+        receipt = x402_receipt(decode_memo(memo))
+        if receipt:
+            return X402(
+                kind="refund" if receipt.group(1) == "x402refund" else "payment",
+                checkout_url=x402_checkout_url(tx),
+            )
+    return None
+
+
+def _receipt_markup(receipt: re.Match, checkout_url: str | None) -> str:
+    # The only markup that is not escaped text, and none of it is the
+    # sender's: the urls are ours, and the prefix and the 64 hex characters
+    # have just been matched.
+    prefix, digest = receipt.group(1), receipt.group(2)
+    if checkout_url:
+        digest = f'<a href="{escape(checkout_url)}" target="_blank" rel="noopener">{digest}</a>'
+    return f'<a href="{X402_EXPLAINER_URL}" target="_blank" rel="noopener">{prefix}</a>:{digest}'
+
+
+def memo_for_display(memo_hex: str | None, checkout_url: str | None = None) -> str | None:
     """The memo line as the transaction page prints it, or None without one.
 
     A memo is free bytes from whoever sent the transfer, and the page prints
     this line with |safe. Only this line is escaped: the same memo is kept
     unescaped for the CSV export, where an entity would be corruption.
+
+    `checkout_url`, from x402_checkout_url, makes an x402 receipt a link to
+    the facilitator's own page for the transaction.
     """
     if not memo_hex:
         return None
     decoded = decode_memo(memo_hex)
-    if isinstance(decoded, str) and X402_RECEIPT.fullmatch(decoded):
-        # The only markup that is not escaped text, and none of it is the
-        # sender's: the url is ours, and what follows the prefix has just been
-        # matched as 64 hex characters.
-        return f'Memo: <a href="{X402_EXPLAINER_URL}" target="_blank" rel="noopener">x402r</a>:{decoded[6:]}'
+    if isinstance(decoded, str) and (receipt := X402_RECEIPT.fullmatch(decoded)):
+        return f"Memo: {_receipt_markup(receipt, checkout_url)}"
+    fields = _memo_fields(decoded)
+    if fields:
+        lines = []
+        for key, value in fields.items():
+            receipt = X402_RECEIPT.fullmatch(value) if isinstance(value, str) else None
+            shown = _receipt_markup(receipt, checkout_url) if receipt else _as_text(value)
+            lines.append(f"{_as_text(key)}: {shown}")
+        return "Memo:<br>" + "<br>".join(lines)
     return f"Memo: {_as_text(decoded)}"
 
 
@@ -3745,10 +3872,12 @@ def create_dict_for_tabulator_display(
             if classified_tx.transaction.account_transaction.sponsor
             else cost
         )
+    x402 = x402_for_tx(classified_tx.transaction)
     return {
         "sponsored": classified_tx.transaction.account_transaction.sponsor is not None
         if classified_tx.transaction.account_transaction
         else False,
+        "x402": x402.kind if x402 else None,
         "human_age": f"{humanize_age(classified_tx.transaction.block_info.slot_time)}",
         "timestamp": f'<span class="ccd">{classified_tx.transaction.block_info.slot_time:%H:%M:%S}</span>',
         "transaction_block_info_slot_time": classified_tx.transaction.block_info.slot_time.isoformat(),
