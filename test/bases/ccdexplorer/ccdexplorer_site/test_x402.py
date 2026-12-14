@@ -3,8 +3,9 @@
 Fizzl runs an x402 facilitator on mainnet. Its payments carry a receipt in
 the memo -- bare (`x402r:<64 hex>`) or, since 2026-12-06, as the `receipt`
 field of a small JSON object -- and refunds carry `x402refund:<64 hex>`. Its
-daily Trust Index is a RegisterData starting with the bytes "FZTI", sent from
-Fizzl's anchor account.
+daily Trust Index is a RegisterData sent from Fizzl's anchor account: at
+first raw bytes starting "FZTI", now a CBOR text string of JSON keyed "FZTI".
+From 2026-12-17 a daily delivery anchor follows in the same shape, keyed "FZDL".
 
 The payment and refund badges key on the memo alone, because x402 is a
 protocol and other facilitators may use it. Two things are Fizzl's only:
@@ -43,6 +44,33 @@ CHECKOUT = f"https://checkout.fizzl.eu/transactions/{HASH}"
 # Trust Index anchor 3d1ab689...9760, as it is on chain.
 FZTI_DATA = (
     "465a544901013528f79e50c237ee6824fe1ee3ebe97ea27b23a3a9841ce1728056ab42d4226091994b00022021"
+)
+
+# Trust Index anchor c199e955...abdb (2026-12-14): since FZTI version 3 the
+# payload is a CBOR text string holding JSON, not raw bytes starting "FZTI".
+FZTI_V3_DATA = (
+    "78b27b22465a5449223a332c22696e646578223a227834303220547275737420496e646578222c22646179223a22"
+    "323032362d31322d3134222c227265636f726473223a3132373232352c22726f6f74223a2239336261656532336537"
+    "666265663031663834636432376533376133616564613630643330333165383230646436663833376561326166663133"
+    "636339633862222c22766572696679223a2266697a7a6c2e65752f636f6e636f726469756d227d"
+)
+
+
+def _anchor_json(**fields) -> str:
+    """A RegisterData payload as Fizzl writes one: one CBOR text string of JSON."""
+    import json
+
+    return cbor2.dumps(json.dumps(fields, separators=(",", ":"))).hex()
+
+
+# The daily delivery anchor, live from 2026-12-17, in the same shape.
+FZDL_DATA = _anchor_json(
+    FZDL=1,
+    index="Fizzl deliveries",
+    day="2026-12-17",
+    records=3,
+    root="ab" * 32,
+    verify="fizzl.eu/concordium",
 )
 
 
@@ -166,6 +194,43 @@ def test_an_fzti_registration_from_the_anchor_account_is_the_trust_index():
 
     assert x.kind == "anchor"
     assert x.label == "x402 Trust Index anchor"
+
+
+def test_a_json_fzti_registration_from_the_anchor_account_is_the_trust_index():
+    """How the Trust Index has been anchored since at least 2026-12-08."""
+    x = x402_for_tx(_register_data(FIZZL_ANCHOR, FZTI_V3_DATA))
+
+    assert x.kind == "anchor"
+
+
+def test_a_json_fzti_registration_from_anyone_else_is_not():
+    assert x402_for_tx(_register_data(SOMEONE_ELSE, FZTI_V3_DATA)) is None
+
+
+def test_an_fzdl_registration_from_the_anchor_account_is_the_delivery_anchor():
+    x = x402_for_tx(_register_data(FIZZL_ANCHOR, FZDL_DATA))
+
+    assert x.kind == "delivery"
+    assert x.label == "x402 delivery anchor"
+
+
+def test_an_fzdl_registration_from_anyone_else_is_not():
+    assert x402_for_tx(_register_data(SOMEONE_ELSE, FZDL_DATA)) is None
+
+
+def test_other_json_from_the_anchor_account_is_not_an_anchor():
+    assert x402_for_tx(_register_data(FIZZL_ANCHOR, _anchor_json(hello=1))) is None
+
+
+def test_a_cbor_text_that_is_not_json_is_not_an_anchor():
+    assert x402_for_tx(_register_data(FIZZL_ANCHOR, cbor2.dumps("FZTI").hex())) is None
+
+
+def test_the_delivery_icon_differs_from_the_trust_index_icon():
+    trust = x402_for_tx(_register_data(FIZZL_ANCHOR, FZTI_V3_DATA)).icon
+    delivery = x402_for_tx(_register_data(FIZZL_ANCHOR, FZDL_DATA)).icon
+
+    assert trust != delivery
 
 
 def test_an_fzti_registration_from_anyone_else_is_not():
