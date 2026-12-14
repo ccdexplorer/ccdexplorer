@@ -63,6 +63,7 @@ function txTypeFormatter(cell){
     payment: ["x402 payment", "bi-receipt"],
     refund: ["x402 refund", "bi-arrow-counterclockwise"],
     anchor: ["x402 Trust Index anchor", "bi-patch-check"],
+    delivery: ["x402 delivery anchor", "bi-box-seam"],
   }[row.x402];
   if (x402) {
     icon = `<i title="${x402[0]}" style="color:#9D7CF7;" class="bi ${x402[1]}"></i> ${icon}`;

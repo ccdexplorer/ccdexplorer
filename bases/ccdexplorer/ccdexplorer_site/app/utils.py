@@ -1939,9 +1939,14 @@ X402_EXPLAINER_URL = "https://www.concordium.com/article/x402-explained-agentic-
 #: link is offered on its sponsorship and nothing else.
 FIZZL_SPONSOR = "4HxSuKYFJw4wZaDFt3buyTTX7kogz3SxWTnXwvBDAHbq9poqQJ"
 FIZZL_CHECKOUT_URL = "https://checkout.fizzl.eu/transactions/"
-#: Anyone can register data starting "FZTI"; only this account's is the index.
+#: Anyone can register an "FZTI" or "FZDL" payload; only this account's count.
 FIZZL_ANCHOR = "3t4YnWTTYwqLNQHcrYvE5bQWtgkfx8gMNwwm1dRbi61ofFURpp"
+#: The first Trust Index anchors were raw bytes starting "FZTI".
 FZTI_HEX = b"FZTI".hex()
+#: Since then each anchor is one CBOR text string of JSON, keyed by its kind:
+#: {"FZTI": 3, ...} the daily Trust Index, {"FZDL": 1, ...} the daily
+#: deliveries (from 2026-12-17).
+FIZZL_ANCHOR_KEYS = {"FZTI": "anchor", "FZDL": "delivery"}
 
 #: What each kind is called, and the icon it gets beside the transaction type.
 #: txTypeFormatter in tabulator-custom-formatters.html keeps the same map.
@@ -1949,12 +1954,13 @@ X402_KINDS = {
     "payment": ("x402 payment", "bi-receipt"),
     "refund": ("x402 refund", "bi-arrow-counterclockwise"),
     "anchor": ("x402 Trust Index anchor", "bi-patch-check"),
+    "delivery": ("x402 delivery anchor", "bi-box-seam"),
 }
 X402_COLOR = "#9D7CF7"
 
 
 class X402(BaseModel):
-    kind: typing.Literal["payment", "refund", "anchor"]
+    kind: typing.Literal["payment", "refund", "anchor", "delivery"]
     checkout_url: Optional[str] = None
 
     @property
@@ -2018,17 +2024,29 @@ def _memos(effects):
                 yield event.transfer_event.memo
 
 
+def _fizzl_anchor_kind(data_hex: str) -> str | None:
+    """Which of Fizzl's anchors a RegisterData payload is, if any."""
+    if data_hex.lower().startswith(FZTI_HEX):
+        return "anchor"
+    try:
+        fields = json.loads(cbor2.loads(bytes.fromhex(data_hex)))
+    except Exception:
+        return None
+    if not isinstance(fields, dict):
+        return None
+    return next((kind for key, kind in FIZZL_ANCHOR_KEYS.items() if key in fields), None)
+
+
 def x402_for_tx(tx) -> X402 | None:
-    """Whether this transaction is an x402 payment, refund or Trust Index
-    anchor, and where Fizzl shows it; None for everything else."""
+    """Whether this transaction is an x402 payment, refund, or one of Fizzl's
+    anchors, and where Fizzl shows it; None for everything else."""
     at = getattr(tx, "account_transaction", None)
     if at is None or at.effects is None:
         return None
     effects = at.effects
     if effects.data_registered is not None:
-        if at.sender == FIZZL_ANCHOR and effects.data_registered.lower().startswith(FZTI_HEX):
-            return X402(kind="anchor")
-        return None
+        kind = _fizzl_anchor_kind(effects.data_registered) if at.sender == FIZZL_ANCHOR else None
+        return X402(kind=kind) if kind else None
     for memo in _memos(effects):
         receipt = x402_receipt(decode_memo(memo))
         if receipt:
