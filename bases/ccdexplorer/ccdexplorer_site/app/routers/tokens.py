@@ -289,6 +289,7 @@ async def show_token_address(
     token_id: str,
     tags: dict,
     og_title: str,
+    token_notice: dict | None = None,
 ):
     """Only for fungible tags and indivitual token addresses, not non-fungible tags"""
     user: SiteUser | None = await get_user_detailsv2(request)
@@ -360,6 +361,7 @@ async def show_token_address(
         "contract_standards": contract_standards,
         "token_id": use_token_id,
         "compliant_contract": compliant_contract,
+        "token_notice": token_notice,
         # "stored_tag": tokens_tag,
         # "is_PTRT": False,
         # "tag": tag,
@@ -982,6 +984,13 @@ async def tokens_tag_token_id(
                     },
                 )
 
+    # A notice belongs to a tag (e.g. EUROe), so only the fungible tag page
+    # shows it, not a single token address under some contract.
+    token_notice = (
+        (await get_token_notices(request, net)).get(tag)
+        if tag != "_" and not token_id_or_address
+        else None
+    )
     return await show_token_address(
         request,
         net,
@@ -991,6 +1000,7 @@ async def tokens_tag_token_id(
         token_id,
         tags,
         og_title,
+        token_notice,
     )
 
 

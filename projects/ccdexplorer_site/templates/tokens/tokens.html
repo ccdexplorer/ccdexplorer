@@ -67,6 +67,8 @@
                                 
                             <br/>
                             {{vi.display_name}}
+                            {% set token_notice = (token_notices or {}).get(vi._id) %}
+                            {% if token_notice %}<br/><span class="badge text-bg-warning">{{ token_notice.label }}</span>{% endif %}
                             
                             
                             
