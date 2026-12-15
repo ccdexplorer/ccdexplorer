@@ -1939,6 +1939,14 @@ X402_EXPLAINER_URL = "https://www.concordium.com/article/x402-explained-agentic-
 #: link is offered on its sponsorship and nothing else.
 FIZZL_SPONSOR = "4HxSuKYFJw4wZaDFt3buyTTX7kogz3SxWTnXwvBDAHbq9poqQJ"
 FIZZL_CHECKOUT_URL = "https://checkout.fizzl.eu/transactions/"
+#: Fizzl's rule for which payments have a delivery proof: successful, paid to
+#: Fizzl Pay, from the moment the proof went live. Fizzl publishes the same
+#: rule as delivery.payTo / delivery.since at checkout.fizzl.eu/supported.
+#: A failed delivery is refunded and its proof page answers 404, which Fizzl
+#: words as "no delivery recorded" -- still the right page to send people to.
+FIZZL_PAY = "3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG"
+FIZZL_DELIVERY_SINCE = dt.datetime(2026, 12, 17, 8, tzinfo=dt.UTC)
+FIZZL_DELIVERY_URL = "https://checkout.fizzl.eu/delivery/"
 #: Anyone can register an "FZTI" or "FZDL" payload; only this account's count.
 FIZZL_ANCHOR = "3t4YnWTTYwqLNQHcrYvE5bQWtgkfx8gMNwwm1dRbi61ofFURpp"
 #: The first Trust Index anchors were raw bytes starting "FZTI".
@@ -2006,11 +2014,36 @@ def x402_receipt(decoded) -> re.Match | None:
 
 
 def x402_checkout_url(tx) -> str | None:
-    """Fizzl's checkout page for this transaction, if Fizzl sponsored it."""
+    """Fizzl's page for this transaction, if Fizzl sponsored it: the delivery
+    proof for a Fizzl Pay payment that has one, the checkout page otherwise."""
     at = getattr(tx, "account_transaction", None)
     if at is None or at.sponsor is None or at.sponsor.sponsor != FIZZL_SPONSOR:
         return None
+    if _has_fizzl_delivery(tx):
+        return f"{FIZZL_DELIVERY_URL}{tx.hash}"
     return f"{FIZZL_CHECKOUT_URL}{tx.hash}"
+
+
+def _has_fizzl_delivery(tx) -> bool:
+    at = tx.account_transaction
+    block_info = getattr(tx, "block_info", None)
+    if at.outcome != "success" or at.effects is None or block_info is None:
+        return False
+    slot_time = block_info.slot_time
+    if slot_time.tzinfo is None:
+        slot_time = slot_time.replace(tzinfo=dt.UTC)
+    return slot_time >= FIZZL_DELIVERY_SINCE and FIZZL_PAY in _receivers(at.effects)
+
+
+def _receivers(effects):
+    if effects.account_transfer:
+        yield effects.account_transfer.receiver
+    if effects.transferred_with_schedule:
+        yield effects.transferred_with_schedule.receiver
+    if effects.token_update_effect:
+        for event in effects.token_update_effect.events:
+            if event.transfer_event and event.transfer_event.to:
+                yield event.transfer_event.to.account
 
 
 def _memos(effects):
