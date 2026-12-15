@@ -34,6 +34,7 @@ FIZZL_SPONSOR = "4HxSuKYFJw4wZaDFt3buyTTX7kogz3SxWTnXwvBDAHbq9poqQJ"
 FIZZL_ANCHOR = "3t4YnWTTYwqLNQHcrYvE5bQWtgkfx8gMNwwm1dRbi61ofFURpp"
 BUYING_AGENT = "3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G"
 SELLER = "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J"
+FIZZL_PAY = "3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG"
 SOMEONE_ELSE = "3nPKXVTVakSGVqRedscqXeFeExnXj75oUW7SjoHuNqo7mC2QZi"
 
 HASH = "659532d73e9c841712b3ddd137bb3d08943449c10835de5b701c3294e7641c0b"
@@ -85,23 +86,32 @@ def _json_memo(**fields) -> str:
     return _memo(json.dumps(fields))
 
 
-def _transfer(memo: str | None, sponsor: str | None = FIZZL_SPONSOR, hash_=HASH):
-    effects = {"account_transfer": {"amount": 1000, "receiver": SELLER}}
+def _transfer(
+    memo: str | None,
+    sponsor: str | None = FIZZL_SPONSOR,
+    hash_=HASH,
+    receiver: str = SELLER,
+    slot_time: str | None = None,
+):
+    effects = {"account_transfer": {"amount": 1000, "receiver": receiver}}
     if memo is not None:
         effects["account_transfer"]["memo"] = memo
     at = {"cost": 0, "sender": BUYING_AGENT, "outcome": "success", "effects": effects}
     if sponsor:
         at["sponsor"] = {"cost": 4782885, "sponsor": sponsor}
+    block_info = {"height": 1, "hash": HASH, "slot_time": slot_time} if slot_time else None
     return CCD_BlockItemSummary(
         hash=hash_,
         type={"type": "account_transaction", "contents": "account_transfer"},
         account_transaction=at,
+        block_info=block_info,
     )
 
 
-def _plt_transfer(memo: str):
+def _plt_transfer(memo: str, receiver: str = SELLER, slot_time: str | None = None):
     return CCD_BlockItemSummary(
         hash=HASH,
+        block_info={"height": 1, "hash": HASH, "slot_time": slot_time} if slot_time else None,
         type={"type": "account_transaction", "contents": "token_update_effect"},
         account_transaction={
             "cost": 0,
@@ -115,7 +125,7 @@ def _plt_transfer(memo: str):
                             "token_id": "EURR",
                             "transfer_event": {
                                 "from": {"account": BUYING_AGENT},
-                                "to": {"account": SELLER},
+                                "to": {"account": receiver},
                                 "amount": {"value": "100", "decimals": 2},
                                 "memo": memo,
                             },
@@ -415,3 +425,52 @@ def test_a_refund_icon_is_a_different_shape_from_a_payment_icon():
 
     payment, refund = shape("payment"), shape("refund")
     assert not refund.startswith(payment) and not payment.startswith(refund)
+
+
+# --- the delivery proof, for Fizzl Pay payments from 2026-12-17 08:00 UTC ---
+
+DELIVERY = f"https://checkout.fizzl.eu/delivery/{HASH}"
+LIVE = "2026-12-17T08:00:00Z"
+
+
+def test_a_fizzl_pay_payment_from_the_launch_links_to_its_delivery_proof():
+    tx = _transfer(_memo(RECEIPT), receiver=FIZZL_PAY, slot_time=LIVE)
+
+    assert x402_for_tx(tx).checkout_url == DELIVERY
+
+
+def test_a_fizzl_pay_payment_before_the_launch_keeps_the_checkout_link():
+    """Fizzl answers 404 for anything paid before the delivery proof went live."""
+    tx = _transfer(_memo(RECEIPT), receiver=FIZZL_PAY, slot_time="2026-12-17T07:59:59Z")
+
+    assert x402_for_tx(tx).checkout_url == CHECKOUT
+
+
+def test_a_payment_to_another_seller_keeps_the_checkout_link():
+    tx = _transfer(_memo(RECEIPT), receiver=SELLER, slot_time="2026-12-20T00:00:00Z")
+
+    assert x402_for_tx(tx).checkout_url == CHECKOUT
+
+
+def test_a_fizzl_pay_payment_without_a_block_time_keeps_the_checkout_link():
+    assert x402_for_tx(_transfer(_memo(RECEIPT), receiver=FIZZL_PAY)).checkout_url == CHECKOUT
+
+
+def test_a_plt_payment_to_fizzl_pay_links_to_its_delivery_proof():
+    tx = _plt_transfer(_memo(RECEIPT), receiver=FIZZL_PAY, slot_time="2026-12-18T00:00:00Z")
+
+    assert x402_for_tx(tx).checkout_url == DELIVERY
+
+
+def test_a_fizzl_pay_payment_someone_else_sponsored_has_no_link():
+    tx = _transfer(_memo(RECEIPT), sponsor=SOMEONE_ELSE, receiver=FIZZL_PAY, slot_time=LIVE)
+
+    assert x402_for_tx(tx).checkout_url is None
+
+
+def test_the_memo_links_the_receipt_to_the_delivery_proof():
+    from ccdexplorer.ccdexplorer_site.app.utils import x402_checkout_url
+
+    tx = _transfer(_memo(RECEIPT), receiver=FIZZL_PAY, slot_time=LIVE)
+
+    assert DELIVERY in memo_for_display(_memo(RECEIPT), x402_checkout_url(tx))
