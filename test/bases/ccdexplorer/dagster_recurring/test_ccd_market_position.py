@@ -32,7 +32,7 @@ class _Response:
 
 
 class _Client:
-    def __init__(self, headers=None):
+    def __init__(self, headers=None, timeout=None):
         self.headers = headers
 
     def __enter__(self):
@@ -117,3 +117,76 @@ def test_the_asset_materializes_with_a_datetime_in_its_document(monkeypatch):
     )
 
     assert result.success
+
+
+# --- a slow CoinMarketCap ---------------------------------------------------
+#
+# From 2026-12-12 18:00 to 2026-12-16 21:40 every run failed with ReadTimeout:
+# the client used httpx's 5 second default and gave up on the first one.
+
+
+class _SlowThenFine(_Client):
+    """Times out on the first request, answers on the next."""
+
+    calls = 0
+    timeouts = []
+
+    def __init__(self, headers=None, timeout=None):
+        super().__init__(headers)
+        _SlowThenFine.timeouts.append(timeout)
+
+    def get(self, url):
+        _SlowThenFine.calls += 1
+        if _SlowThenFine.calls == 1:
+            raise job.httpx.ReadTimeout("The read operation timed out")
+        return _Response()
+
+
+def test_one_timeout_is_retried(monkeypatch):
+    monkeypatch.setattr(_SlowThenFine, "calls", 0)
+    monkeypatch.setattr(job.httpx, "Client", _SlowThenFine)
+    monkeypatch.setattr(job, "COIN_MARKET_CAP_API_KEY", "k")
+    rates = _Collection()
+    mongodb = SimpleNamespace(mainnet=_AnyKey(_Collection()), utilities=_AnyKey(rates))
+
+    job.perform_market_position_update(SimpleNamespace(log=_Log()), mongodb)
+
+    assert _SlowThenFine.calls == 2
+    assert [d["_id"] for d in rates.replaced] == ["USD/CCD"]
+
+
+def test_the_timeout_is_longer_than_httpx_default(monkeypatch):
+    monkeypatch.setattr(_SlowThenFine, "timeouts", [])
+    monkeypatch.setattr(_SlowThenFine, "calls", 1)  # no timeout this time
+    monkeypatch.setattr(job.httpx, "Client", _SlowThenFine)
+    monkeypatch.setattr(job, "COIN_MARKET_CAP_API_KEY", "k")
+    mongodb = SimpleNamespace(mainnet=_AnyKey(_Collection()), utilities=_AnyKey(_Collection()))
+
+    job.perform_market_position_update(SimpleNamespace(log=_Log()), mongodb)
+
+    assert _SlowThenFine.timeouts and _SlowThenFine.timeouts[0] > 5
+
+
+class _AlwaysSlow(_Client):
+    calls = 0
+
+    def __init__(self, headers=None, timeout=None):
+        super().__init__(headers)
+
+    def get(self, url):
+        _AlwaysSlow.calls += 1
+        raise job.httpx.ReadTimeout("The read operation timed out")
+
+
+def test_a_lasting_outage_still_fails_the_run(monkeypatch):
+    """Retrying must not turn a dead source into a silent stale price."""
+    import pytest
+
+    monkeypatch.setattr(_AlwaysSlow, "calls", 0)
+    monkeypatch.setattr(job.httpx, "Client", _AlwaysSlow)
+    monkeypatch.setattr(job, "COIN_MARKET_CAP_API_KEY", "k")
+    mongodb = SimpleNamespace(mainnet=_AnyKey(_Collection()), utilities=_AnyKey(_Collection()))
+
+    with pytest.raises(job.httpx.ReadTimeout):
+        job.perform_market_position_update(SimpleNamespace(log=_Log()), mongodb)
+    assert _AlwaysSlow.calls == 2
