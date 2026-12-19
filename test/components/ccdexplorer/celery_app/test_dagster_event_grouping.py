@@ -106,3 +106,56 @@ def test_the_key_stays_short_enough_to_read():
     )
 
     assert len(key) == 3
+
+
+# --- one failure, one event -------------------------------------------------
+#
+# Dagster logs three ERROR lines for one failed step: the STEP_FAILURE, a line
+# for every downstream step it then skips, and the RUN_FAILURE. Each became an
+# event, so the CoinMarketCap timeouts of 2026-12-12..16 counted 306 x 3 and
+# filled the weekly report. The step failure is the one that carries the error,
+# so it is the one kept.
+
+
+def _event(message):
+    return {"logentry": {"formatted": message}}
+
+
+def _sent(message):
+    from ccdexplorer.celery_app.core import _before_send
+
+    return _before_send(_event(message), {})
+
+
+def test_the_step_failure_is_sent():
+    """It carries the exception; dropping it would leave only "it failed"."""
+    msg = f'j_market_position - {RUN} - 72675 - market_position - STEP_FAILURE - Execution of step "market_position" failed.'
+
+    assert _sent(msg) is not None
+
+
+def test_a_run_failure_that_names_its_failed_steps_is_not_sent():
+    """Those steps already reported themselves, with the error attached."""
+    msg = f"j_market_position - {RUN} - 72675 - RUN_FAILURE - Execution of run for \"j_market_position\" failed. Steps failed: ['market_position']."
+
+    assert _sent(msg) is None
+
+
+def test_a_skipped_downstream_step_is_not_sent():
+    """It did not fail; the step it depends on did, and that was reported."""
+    msg = f"j_market_position - {RUN} - market_position_price_is_available - Dependencies for step market_position_price_is_available failed: ['market_position']. Not executing."
+
+    assert _sent(msg) is None
+
+
+def test_a_run_failure_with_no_failed_step_is_still_sent():
+    """A run that dies before any step -- a resource that cannot connect --
+    reports nothing else, so this line is the only trace of it."""
+    msg = f'j_spot_retrieval - {RUN} - 1 - RUN_FAILURE - Execution of run for "j_spot_retrieval" failed. An exception was thrown during execution.'
+
+    assert _sent(msg) is not None
+
+
+def test_an_ordinary_error_is_still_sent():
+    """Only Dagster's own echo lines are dropped."""
+    assert _sent("ConnectionError: Steps failed: Not executing.") is not None

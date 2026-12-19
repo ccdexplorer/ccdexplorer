@@ -95,9 +95,31 @@ def dagster_fingerprint(message: str | None) -> list[str] | None:
     return ["dagster", *kept[:2]]
 
 
+def dagster_echo(message: str | None) -> bool:
+    """Whether this Dagster line only repeats a failure already reported.
+
+    One failed step makes Dagster log three ERROR lines: the STEP_FAILURE,
+    a "Dependencies for step ... failed ... Not executing." for every step
+    downstream of it, and a RUN_FAILURE listing the steps that failed. Each
+    became an event, so the CoinMarketCap timeouts of 2026-12-12..16 were
+    counted three times over in the weekly report (306 runs, 918 events).
+
+    The STEP_FAILURE is kept because it is the one carrying the exception. A
+    RUN_FAILURE is dropped only when it names failed steps: a run that dies
+    before any step starts reports nothing else.
+    """
+    if not message or not _RUN_ID.search(message):
+        return False
+    if " - RUN_FAILURE - " in message and "Steps failed:" in message:
+        return True
+    return "Dependencies for step" in message and "Not executing." in message
+
+
 def _before_send(event, hint):
-    """Regroup Dagster's per-run log events, then scrub, before they leave."""
+    """Drop Dagster's echoes, regroup its per-run log events, then scrub."""
     message = (event.get("logentry") or {}).get("formatted") or event.get("message")
+    if dagster_echo(message):
+        return None
     fingerprint = dagster_fingerprint(message)
     if fingerprint:
         event["fingerprint"] = fingerprint

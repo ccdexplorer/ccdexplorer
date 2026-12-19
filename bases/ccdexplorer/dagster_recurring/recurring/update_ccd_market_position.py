@@ -7,6 +7,10 @@ from pymongo import ReplaceOne
 from pymongo.collection import Collection
 from ccdexplorer.env import COIN_MARKET_CAP_API_KEY
 
+#: Seconds. httpx's 5 second default made every run fail from 2026-12-12 18:00
+#: to 2026-12-16 21:40 while CoinMarketCap was slow to answer.
+CMC_TIMEOUT = 20.0
+
 
 def perform_market_position_update(context, mongodb: MongoDB) -> dict:
     url = "https://pro-api.coinmarketcap.com/v2/cryptocurrency/quotes/latest?id=18031"
@@ -17,8 +21,14 @@ def perform_market_position_update(context, mongodb: MongoDB) -> dict:
         "X-CMC_PRO_API_KEY": COIN_MARKET_CAP_API_KEY,
     }
     result = {}
-    with httpx.Client(headers=headers) as client:
-        response = client.get(url)
+    with httpx.Client(headers=headers, timeout=CMC_TIMEOUT) as client:
+        try:
+            response = client.get(url)
+        except httpx.TransportError as error:
+            # Once. A source that stays down must still fail the run, or the
+            # price goes stale with nobody told.
+            context.log.info(f"Retrying CoinMarketCap after {type(error).__name__}")
+            response = client.get(url)
         dct = {}
         if response.status_code == 200:
             result = response.json()
