@@ -448,3 +448,68 @@ async def test_nothing_is_left_behind_when_the_build_hangs(world, tmp_path):
     await _verify(world)
 
     assert list((tmp_path / "tmp").iterdir()) == []
+
+
+# --- reading print-build-info -------------------------------------------------
+#
+# Fields are read by their labels, not by line number. On 2026-12-26 two
+# testnet modules were recorded as "No embedded build information found" by
+# main_local.py on a Mac: gRPC, with a channel open in the parent, logged
+# "FD from fork parent still in poll list" into the child's stderr, so cargo's
+# four lines arrived as five and the line count check threw them all away.
+
+B, R = "\x1b[1m", "\x1b[0m"
+REAL_BUILD_INFO = (
+    f"    - Build image used: {B}{WASM32V1_IMAGE}@sha256:c839542a0ba402019a1f430d4279f519f43c40aff82ec44e6c467e70cd395e78{R}\n"
+    f"    - Build command used: {B}cargo +1.96.0 build --target wasm32v1-none{R}\n"
+    f"    - Hash of the archive: {B}62205ae9{R}\n"
+    f"    - Link to source code: {B}https://example.test/tab_bureau.wasm.v1.tar{R}\n"
+)
+GRPC_NOISE = (
+    "I1226 16:13:08.876057 18908581 ev_poll_posix.cc:588] "
+    "FD from fork parent still in poll list: fd(16, generation: 1)\n"
+)
+
+
+async def test_cargo_output_as_it_really_looks_is_read(world):
+    world.build_info = REAL_BUILD_INFO
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is True
+    assert verification.build_image_used == f"{WASM32V1_IMAGE}@sha256:c839542a0ba402019a1f430d4279f519f43c40aff82ec44e6c467e70cd395e78"
+    assert verification.build_command_used == "cargo +1.96.0 build --target wasm32v1-none"
+    assert verification.archive_hash == "62205ae9"
+    assert verification.link_to_source_code == "https://example.test/tab_bureau.wasm.v1.tar"
+
+
+async def test_a_stray_log_line_in_the_output_does_not_hide_the_build_info(world):
+    world.build_info = GRPC_NOISE + REAL_BUILD_INFO
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is True
+    assert verification.archive_hash == "62205ae9"
+
+
+async def test_a_module_without_build_info_says_so(world):
+    world.build_info = "Error: The module does not contain build information.\n"
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is False
+    assert verification.explanation == "No embedded build information found."
+    assert _verify_calls(world) == []
+
+
+async def test_a_module_without_a_source_link_says_so(world):
+    world.build_info = REAL_BUILD_INFO.replace(
+        f"    - Link to source code: {B}https://example.test/tab_bureau.wasm.v1.tar{R}\n",
+        "    - No link to source code embedded.\n",
+    )
+
+    (verification,) = await _verify(world)
+
+    assert verification.verified is False
+    assert verification.explanation == "No source code found."
+    assert _verify_calls(world) == []

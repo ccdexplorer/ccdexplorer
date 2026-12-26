@@ -49,6 +49,40 @@ BUILD_INFO_TIMEOUT_S = 60
 VERIFY_BUILD_TIMEOUT_S = 1200
 
 
+#: The labels `cargo concordium print-build-info` puts before each field.
+_BUILD_INFO_LABELS = {
+    "build_image_used": "Build image used:",
+    "build_command_used": "Build command used:",
+    "archive_hash": "Hash of the archive:",
+    "link_to_source_code": "Link to source code:",
+}
+_BUILD_INFO_REQUIRED = ("build_image_used", "build_command_used", "archive_hash")
+
+
+def parse_build_info(stderr: str) -> dict[str, str] | None:
+    """The fields of `cargo concordium print-build-info`, read by their labels.
+
+    Not by line number: anything else that writes to the child's stderr shifts
+    the lines. On a Mac, gRPC with a channel open in the parent logs "FD from
+    fork parent still in poll list" there, and counting lines turned two good
+    modules into "No embedded build information found".
+
+    None if the image, command or archive hash is missing. The source link is
+    left out when cargo says "No link to source code embedded."
+    """
+    found: dict[str, str] = {}
+    for line in _ANSI.sub("", stderr).splitlines():
+        text = line.strip().removeprefix("-").strip()
+        for field, label in _BUILD_INFO_LABELS.items():
+            if text.startswith(label):
+                found[field] = text[len(label) :].strip()
+    if not all(found.get(field) for field in _BUILD_INFO_REQUIRED):
+        return None
+    if not found.get("link_to_source_code"):
+        found.pop("link_to_source_code", None)
+    return found
+
+
 class SourceArchiveRefused(Exception):
     """A source archive past one of the limits above."""
 
@@ -341,18 +375,16 @@ class Module:
                 "Verification did not complete: reading the build information did not "
                 f"finish within {BUILD_INFO_TIMEOUT_S} seconds."
             )
-        output_list = _ANSI.sub("", cargo_run.stderr).splitlines()
-
-        if len(output_list) != 4:
+        build_info = parse_build_info(cargo_run.stderr)
+        if build_info is None:
             print("No build info found.")
             return failed("No embedded build information found.")
-
-        build_image_used = output_list[0].split("used: ")[1].strip()
-        build_command_used = output_list[1].split("used: ")[1].strip()
-        archive_hash = output_list[2].split("archive: ")[1].strip()
-        if "source code: " not in output_list[3]:
+        if "link_to_source_code" not in build_info:
             return failed("No source code found.")
-        link_to_source_code = output_list[3].split("source code: ")[1].strip()
+        build_image_used = build_info["build_image_used"]
+        build_command_used = build_info["build_command_used"]
+        archive_hash = build_info["archive_hash"]
+        link_to_source_code = build_info["link_to_source_code"]
         build = dict(
             build_image_used=build_image_used,
             build_command_used=build_command_used,
