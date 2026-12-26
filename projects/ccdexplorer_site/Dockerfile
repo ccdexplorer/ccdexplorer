@@ -14,8 +14,13 @@ RUN apt-get update && apt-get install -y \
  && rm -rf /var/lib/apt/lists/*
 
 # 1) Install deps
+# Install exactly what uv.lock pins, into the system Python the app runs on.
+# (`uv sync` used to fill a .venv nothing ran from, and the project install
+# below then resolved every dependency fresh from PyPI.)
 COPY pyproject.toml uv.lock README.md LICENSE.md ./
-RUN uv sync --frozen --no-dev
+RUN uv export --frozen --no-dev --no-emit-project --no-header -o /tmp/requirements.txt \
+ && uv pip install --no-cache -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt
 
 # 2) Copy monorepo sources so the project can assemble bricks
 COPY components ./components
@@ -24,7 +29,7 @@ COPY development/grpc_gen ./development/grpc_gen
 COPY projects/ccdexplorer_site ./projects/ccdexplorer_site
 
 # 3) Install the project package (this runs hatchling + hatch-polylith-bricks)
-RUN uv pip install -e ./projects/ccdexplorer_site
+RUN uv pip install --no-deps -e ./projects/ccdexplorer_site
 
 # Add entrypoint to root of image
 COPY projects/ccdexplorer_site/entrypoint.sh /entrypoint.sh

@@ -45,8 +45,13 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 
 # --- Install uv deps (workspace frozen lock) ---
+# Install exactly what uv.lock pins, into the system Python the app runs on.
+# (`uv sync` used to fill a .venv nothing ran from, and the project install
+# below then resolved every dependency fresh from PyPI.)
 COPY pyproject.toml uv.lock README.md LICENSE.md ./
-RUN pip install --no-cache-dir uv && uv sync --frozen --no-dev
+RUN uv export --frozen --no-dev --no-emit-project --no-header -o /tmp/requirements.txt \
+ && uv pip install --no-cache -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt
 
 # --- Copy Polylith bricks and the ms_modules project ---
 COPY components ./components
@@ -55,7 +60,7 @@ COPY development/grpc_gen ./development/grpc_gen
 COPY projects/ms_modules ./projects/ms_modules
 
 # Install the project editably (hatch-polylith assembles it)
-RUN uv pip install -e ./projects/ms_modules
+RUN uv pip install --no-deps -e ./projects/ms_modules
 
 # --- Runtime user and dirs ---
 RUN addgroup --system app && adduser --system --ingroup app app

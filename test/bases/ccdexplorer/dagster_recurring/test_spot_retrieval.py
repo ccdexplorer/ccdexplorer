@@ -325,7 +325,8 @@ def test_schedule_asks_for_one_run_covering_every_token(monkeypatch):
     monkeypatch.setattr(spot_retrieval_src, "current_token_keys", lambda: tokens)
 
     with dg.instance_for_test() as instance:
-        result = spot_retrieval_src.schedule(_schedule_context(instance))
+        with _schedule_context(instance) as context:
+            result = spot_retrieval_src.schedule(context)
 
         assert isinstance(result, dg.RunRequest)
         # The range is what makes one run cover every token; start and end are
@@ -346,7 +347,8 @@ def test_schedule_still_skips_while_a_run_is_in_flight(monkeypatch):
     with dg.instance_for_test() as instance:
         instance.create_run_for_job(job_def=job_def, status=dg.DagsterRunStatus.STARTED)
 
-        result = spot_retrieval_src.schedule(_schedule_context(instance))
+        with _schedule_context(instance) as context:
+            result = spot_retrieval_src.schedule(context)
 
         assert isinstance(result, dg.SkipReason)
 
@@ -355,7 +357,8 @@ def test_schedule_skips_when_no_token_has_a_price_source(monkeypatch):
     monkeypatch.setattr(spot_retrieval_src, "current_token_keys", lambda: [])
 
     with dg.instance_for_test() as instance:
-        result = spot_retrieval_src.schedule(_schedule_context(instance))
+        with _schedule_context(instance) as context:
+            result = spot_retrieval_src.schedule(context)
 
         assert isinstance(result, dg.SkipReason)
 

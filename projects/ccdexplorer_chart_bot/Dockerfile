@@ -7,15 +7,19 @@ ENV UV_SYSTEM_PYTHON=1 \
 
 WORKDIR /app
 
+# Install exactly what uv.lock pins, into the system Python the app runs on.
+# (`uv sync` used to fill a .venv nothing ran from, and the project install
+# below then resolved every dependency fresh from PyPI.)
 COPY pyproject.toml uv.lock README.md LICENSE.md ./
-RUN pip install --no-cache-dir uv \
- && uv sync --frozen --no-dev
+RUN uv export --frozen --no-dev --no-emit-project --no-header -o /tmp/requirements.txt \
+ && uv pip install --no-cache -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt
 
 COPY components ./components
 COPY bases ./bases
 COPY projects/ccdexplorer_chart_bot ./projects/ccdexplorer_chart_bot
 
-RUN uv pip install -e ./projects/ccdexplorer_chart_bot
+RUN uv pip install --no-deps -e ./projects/ccdexplorer_chart_bot
 
 RUN addgroup --system app && adduser --system --ingroup app app
 USER app
