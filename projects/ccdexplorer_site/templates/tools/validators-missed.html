@@ -22,6 +22,13 @@
     </tr>
   </thead>
   <tbody>
+  {% if not validators_missed %}
+    <tr class="sm-text">
+      <td class="text-muted" colspan="5">
+        (No data for current payday yet. Check back in {% if minutes_until_data %}{{ minutes_until_data }} min{% else %}a few minutes{% endif %})
+      </td>
+    </tr>
+  {% endif %}
   {% for v in validators_missed|reverse %}
     {% set missed_items = v.missed.items() | list %}
     {% set row_count = missed_items | selectattr("1.missed_epoch", "gt", 0) | list | length %}
