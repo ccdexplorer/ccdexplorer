@@ -278,6 +278,42 @@ async def ajax_business_accounts_tabulator(
     )
 
 
+# Rows on the failed-rounds page come from dagster_recurring's hourly
+# `validators_missed` job (cron "2 * * * *"), which records an epoch only once
+# it has finished. Mainnet epochs last an hour.
+EPOCH_DURATION = dt.timedelta(hours=1)
+VALIDATORS_MISSED_RUN_MINUTE = 2
+VALIDATORS_MISSED_RUN_MARGIN = dt.timedelta(minutes=1)
+
+
+def minutes_until_first_epoch_recorded(
+    payday_block_slot_time: str | None, now: dt.datetime
+) -> int | None:
+    """Minutes until the current payday's first epoch shows up on the page.
+
+    That epoch ends one epoch duration after the payday block, and the first
+    job run after that records it. Returns None when there is nothing sensible
+    to say: no usable payday time, or the expected run has already passed (a
+    payday document that is not today's yet, or a job running late).
+    """
+    try:
+        payday = dt.datetime.fromisoformat(payday_block_slot_time)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    if payday.tzinfo is None:
+        payday = payday.replace(tzinfo=dt.UTC)
+
+    epoch_end = payday + EPOCH_DURATION
+    run = epoch_end.replace(minute=VALIDATORS_MISSED_RUN_MINUTE, second=0, microsecond=0)
+    if run <= epoch_end:
+        run += dt.timedelta(hours=1)
+
+    remaining = (run + VALIDATORS_MISSED_RUN_MARGIN - now).total_seconds()
+    if remaining <= 0:
+        return None
+    return max(1, math.ceil(remaining / 60))
+
+
 @router.get("/{net}/tools/validators-failed-rounds", response_class=HTMLResponse)
 async def get_validators_failed_rounds(
     request: Request,
@@ -296,6 +332,19 @@ async def get_validators_failed_rounds(
     )
     validators_missed = api_result.return_value if api_result.ok else []
 
+    minutes_until_data = None
+    if api_result.ok and not validators_missed:
+        # Early in a payday there is no finished epoch yet; say when there will be.
+        payday_result = await get_url_from_api(
+            f"{request.app.api_url}/v2/mainnet/accounts/last-payday-block/info",
+            httpx_client,
+        )
+        if payday_result.ok and payday_result.return_value:
+            minutes_until_data = minutes_until_first_epoch_recorded(
+                payday_result.return_value.get("payday_block_slot_time"),
+                dt.datetime.now(dt.UTC),
+            )
+
     return request.app.templates.TemplateResponse(
         request,
         "tools/validators-missed.html",
@@ -305,6 +354,7 @@ async def get_validators_failed_rounds(
             "user": user,
             "tags": tags,
             "validators_missed": validators_missed,
+            "minutes_until_data": minutes_until_data,
             "net": "mainnet",
         },
     )
