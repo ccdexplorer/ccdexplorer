@@ -231,11 +231,17 @@ class TooterChannel(Enum):
 #: hostname with a dot after it. One tag because apprise takes one: a second
 #: `+` makes it drop the recipient without a word, and an address accepted
 #: here and discarded there is a mail that never arrives.
+#:
+#: The last label is letters only. Apprise 2.x keeps just the leading letters
+#: of it once it starts with two: `example.com0` goes to example.com,
+#: `example.co-uk` to example.co, and the punycode `example.xn--p1ai` to
+#: example.xn. No real top-level domain needs a digit or hyphen except
+#: punycode ones, and those are exactly the ones apprise cuts short.
 _EMAIL_NAME = r"[A-Za-z0-9_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*"
 _EMAIL_ADDRESS = re.compile(
     rf"{_EMAIL_NAME}(?:\+{_EMAIL_NAME})?"
     r"@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
-    r"[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])"
+    r"[A-Za-z]{2,63}"
 )
 #: The longest address a mail server will take (RFC 5321).
 EMAIL_ADDRESS_MAX_LENGTH = 254

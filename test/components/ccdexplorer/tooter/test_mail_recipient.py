@@ -208,3 +208,16 @@ def test_every_accepted_domain_is_one_apprise_delivers(sent):
                     accepted += 1
                     assert _delivered_to(tooter, posts, address), address
     assert accepted > 100
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["ab@example.com0", "ab@example.co-uk", "ab@example.xn--p1ai", "ab@example.ab12cd"],
+)
+def test_a_top_level_domain_apprise_cuts_short_is_refused(address):
+    """Apprise 2.x keeps only the leading letters of the last label, so each
+    of these would be delivered to a shorter domain -- example.com, .co, .xn,
+    .ab. Refused here whatever apprise version the tests run against."""
+    from ccdexplorer.tooter import is_acceptable_email_address
+
+    assert not is_acceptable_email_address(address)
