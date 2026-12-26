@@ -14,9 +14,13 @@ ENV UV_SYSTEM_PYTHON=1 \
 WORKDIR /app
 
 # ---- 1) Install uv and base deps ----
+# Install exactly what uv.lock pins, into the system Python the app runs on.
+# (`uv sync` used to fill a .venv nothing ran from, and the project install
+# below then resolved every dependency fresh from PyPI.)
 COPY pyproject.toml uv.lock README.md LICENSE.md ./
-RUN pip install --no-cache-dir uv \
- && uv sync --no-dev
+RUN uv export --frozen --no-dev --no-emit-project --no-header -o /tmp/requirements.txt \
+ && uv pip install --no-cache -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt
 
 # ---- 2) Copy monorepo sources ----
 COPY components ./components
@@ -25,7 +29,7 @@ COPY development/grpc_gen ./development/grpc_gen
 COPY projects/accounts_retrieval ./projects/accounts_retrieval
 
 # ---- 3) Install the project editably ----
-RUN uv pip install -e ./projects/accounts_retrieval
+RUN uv pip install --no-deps -e ./projects/accounts_retrieval
 
 # ---- 4) Clone the external repo ----
 ARG CE_BOT_TOKEN

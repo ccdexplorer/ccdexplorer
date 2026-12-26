@@ -7,10 +7,13 @@ ENV UV_SYSTEM_PYTHON=1 \
 
 WORKDIR /app
 
-# 1) Install uv and base deps (from root lock, if you keep one)
+# 1) Install exactly what uv.lock pins, into the system Python the app runs on.
+#    (`uv sync` used to fill a .venv nothing ran from, and the project install
+#    below then resolved every dependency fresh from PyPI.)
 COPY pyproject.toml uv.lock README.md LICENSE.md ./
-RUN pip install --no-cache-dir uv \
- && uv sync --frozen --no-dev
+RUN uv export --frozen --no-dev --no-emit-project --no-header -o /tmp/requirements.txt \
+ && uv pip install --no-cache -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt
 
 # 2) Copy monorepo sources so the project can assemble bricks
 COPY components ./components
@@ -20,7 +23,7 @@ COPY projects/ms_instances ./projects/ms_instances
 
 # 3) Install the project package (this runs hatchling + hatch-polylith-bricks)
 #    This is the crucial step that makes `ccdexplorer.*` importable.
-RUN uv pip install -e ./projects/ms_instances
+RUN uv pip install --no-deps -e ./projects/ms_instances
 
 # Create a non-root user and group
 RUN addgroup --system app && adduser --system --ingroup app app

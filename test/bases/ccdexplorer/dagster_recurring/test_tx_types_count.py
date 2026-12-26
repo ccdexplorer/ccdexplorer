@@ -34,11 +34,15 @@ EXPECTED_HOUR = "2026-11-11-13"
 
 @pytest.fixture
 def requests():
+    # Both contexts closed: an open schedule context keeps the instance's
+    # storage registered after its temp directory is gone, and the next test
+    # that resolves a Definitions (dagster >= 1.13) tries to open it.
     with dg.instance_for_test() as instance:
-        context = dg.build_schedule_context(
+        with dg.build_schedule_context(
             instance=instance, scheduled_execution_time=SCHEDULED_AT
-        )
-        yield list(src.schedule(context))
+        ) as context:
+            yielded = list(src.schedule(context))
+        yield yielded
 
 
 def dimensions(partition_key: str) -> dict:

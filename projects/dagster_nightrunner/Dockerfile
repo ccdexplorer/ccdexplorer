@@ -12,13 +12,17 @@ ENV UV_SYSTEM_PYTHON=1 \
 
 
 WORKDIR /app
+# Install exactly what uv.lock pins, into the system Python the app runs on.
+# (`uv sync` used to fill a .venv nothing ran from, and the project install
+# below then resolved every dependency fresh from PyPI.)
 COPY pyproject.toml uv.lock README.md LICENSE.md ./
 RUN apt-get update && apt-get install -y gcc libpq-dev \
  && pip install --no-cache-dir --upgrade pip setuptools wheel hatchling uv \
  && mkdir -p /root/.cache/uv && chmod -R 777 /root/.cache/uv \
  && test -f pyproject.toml || (echo "pyproject.toml missing in $(pwd)" && exit 1) \
- && echo "==> Running uv sync..." \
- && UV_SYSTEM_PYTHON=1 uv sync --no-dev -vv
+ && uv export --frozen --no-dev --no-emit-project --no-header -o /tmp/requirements.txt \
+ && uv pip install --no-cache -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt
 # ---- 2) Copy source bricks ----
 COPY components ./components
 COPY bases ./bases
@@ -26,7 +30,7 @@ COPY development/grpc_gen ./development/grpc_gen
 COPY projects/dagster_nightrunner ./projects/dagster_nightrunner
 
 # ---- 3) Install project in editable mode ----
-RUN uv pip install -e ./projects/dagster_nightrunner
+RUN uv pip install --no-deps -e ./projects/dagster_nightrunner
 
 # ---- 4) Dagster home ----
 
