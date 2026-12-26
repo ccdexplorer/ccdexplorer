@@ -38,10 +38,11 @@ dependencies = [
     "httpx2",
     "scheduler>=0.8.8",
     "python-telegram-bot[job-queue]>=22.5",
-    # Pin <0.119: FastAPI 0.119.0 adds `_IncludedRouter` objects to app.routes,
-    # which prometheus-fastapi-instrumentator 7.1.0 can't handle (no `.path`).
-    # (uvicorn is a direct dep below, so the 0.119-only `[uvicorn]` extra isn't needed.)
-    "fastapi>=0.118.2,<0.119",
+    # FastAPI <0.137: from 0.137 an included router sits in app.routes as one
+    # private wrapper instead of its routes, and the loops that walk app.routes
+    # (plot warmer, HEAD on images, api operation ids) would find nothing.
+    # test/test_routes_stay_flat.py fails if this is raised without that rework.
+    "fastapi>=0.136.3,<0.137",
     "fastapi-restful>=0.6.0",
     "uvicorn>=0.35.0",
     "sentry-sdk[fastapi]>=2.41.0,<3",
@@ -49,7 +50,7 @@ dependencies = [
     "fastapi-login>=1.10.3",
     "passlib>=1.7.4",
     "bcrypt==4.0.1",
-    "prometheus-fastapi-instrumentator>=7.1.0",
+    "prometheus-fastapi-instrumentator>=8.1.1",
     "pandas>=2.3.3",
     "humanize>=4.13.0",
     "typing-inspect>=0.9.0",
