@@ -30,11 +30,9 @@ dependencies = [
     "redis",
     "celery[redis,mongodb]",
     "httpx2",
-    # No release has wheels for both: 0.1.14 lacks 3.13 wheels, and 0.1.4's
-    # 3.12 Linux wheel is an older build without the Schema class. Until an
-    # abi3 release covers every version, pin per Python version.
-    "ccdexplorer-schema-parser==0.1.14; python_version < '3.13'",
-    "ccdexplorer-schema-parser==0.1.4; python_version >= '3.13'",
+    # abi3 wheels: one build covers CPython 3.10+. Pinned because 0.1.4 on
+    # PyPI is an older, incompatible build that a loose spec could resolve to.
+    "ccdexplorer-schema-parser==0.2.0",
     "sortedcontainers>=2.4.0",
     "scheduler>=0.8.8",
     "python-telegram-bot[job-queue]>=22.5",

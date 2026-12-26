@@ -594,8 +594,7 @@ dependencies = [
     { name = "bcrypt" },
     { name = "betterproto", extra = ["compiler"] },
     { name = "cbor2" },
-    { name = "ccdexplorer-schema-parser", version = "0.1.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13'" },
-    { name = "ccdexplorer-schema-parser", version = "0.1.14", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13'" },
+    { name = "ccdexplorer-schema-parser" },
     { name = "celery", extra = ["mongodb", "redis"] },
     { name = "chardet" },
     { name = "dagster" },
@@ -680,8 +679,7 @@ requires-dist = [
     { name = "bcrypt", specifier = "==4.0.1" },
     { name = "betterproto", extras = ["compiler"], specifier = "==2.0.0b6" },
     { name = "cbor2" },
-    { name = "ccdexplorer-schema-parser", marker = "python_full_version < '3.13'", specifier = "==0.1.14" },
-    { name = "ccdexplorer-schema-parser", marker = "python_full_version >= '3.13'", specifier = "==0.1.4" },
+    { name = "ccdexplorer-schema-parser", specifier = "==0.2.0" },
     { name = "celery", extras = ["redis", "mongodb"] },
     { name = "chardet" },
     { name = "dagster", specifier = ">=1.11.14" },
@@ -758,49 +756,14 @@ dev = [
 
 [[package]]
 name = "ccdexplorer-schema-parser"
-version = "0.1.4"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
-    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'win32'",
-    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-]
-sdist = { url = "https://files.pythonhosted.org/packages/c4/79/832c62d4da19bc635eb84d747be89c13731c78f1962608fdfc0258ba1ab0/ccdexplorer_schema_parser-0.1.4.tar.gz", hash = "sha256:f09242e4f1bdaecdc370c0b6072a456a790043dc10ab0738a9587c009407c711", size = 21738, upload-time = "2024-04-16T10:07:55.131Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d4/7f/f118a06fa1dac03714535ac09ad0a555a98b6391cfc8740d91a4d0a13bb9/ccdexplorer_schema_parser-0.2.0.tar.gz", hash = "sha256:ac315d54a3fd820ffd970517656790b60a2e615d7dc4e10233cc9fc375ce5d8b", size = 22615, upload-time = "2026-12-26T12:38:08.735Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e6/1f/d2ac55b8e5643541bb7b804ceebd661dee1863272c89333686f437d2cbf8/ccdexplorer_schema_parser-0.1.4-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:b4c342607bf9f484c9f6a3d01016c037c2ff62834b6e4518aca7630c9b72f21d", size = 564921, upload-time = "2025-10-06T18:47:30.757Z" },
-    { url = "https://files.pythonhosted.org/packages/b0/43/f921415d38b9ac00a97236da7dbd510f555e42c06ad1ed51d091ea501e67/ccdexplorer_schema_parser-0.1.4-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:e82289e68c72101bb756c1791f64f752ec21b62a3f68d0790c89f5703e3d7b82", size = 542785, upload-time = "2025-10-06T18:47:29.601Z" },
-    { url = "https://files.pythonhosted.org/packages/c2/cc/ac41dc1257ffebde9f5cfc892f407e0b393796d04d8b089c35a8b09b22ed/ccdexplorer_schema_parser-0.1.4-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:60f3440b80a35833a969181aadecbe55b0839957151c0c5170125d45d97bdbac", size = 600753, upload-time = "2025-10-06T18:47:27.037Z" },
-    { url = "https://files.pythonhosted.org/packages/ec/d7/d73301beb58b60321c1ff2f6da4e71171f8a362677cd4ebdf70c2ec4ba26/ccdexplorer_schema_parser-0.1.4-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:b6112c7c76f35268e236337f5842d0cf564297aa2393115742e828f26ee9fc95", size = 638397, upload-time = "2025-10-06T18:47:28.6Z" },
-    { url = "https://files.pythonhosted.org/packages/05/a9/8c83095561aefe5ab12a50e3072f6ce0290ce9bd2356dd68f5401072b5da/ccdexplorer_schema_parser-0.1.4-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:1dbf9b2e42e43d23d4780600a20d437f3b084580176c57019fa6d8ff9823b0b8", size = 558830, upload-time = "2024-04-16T10:07:53.341Z" },
-    { url = "https://files.pythonhosted.org/packages/8f/34/89db8f22d6dbde4e6ba56056560e3e278989fcc1659f33d415e9f454fed3/ccdexplorer_schema_parser-0.1.4-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:62b361e35f2e68983d82bd4c3782f61e8e6704e0a09355492e06c8881471828f", size = 532390, upload-time = "2024-04-16T10:07:47.83Z" },
-    { url = "https://files.pythonhosted.org/packages/5e/b6/bf06ec12673d2042ea60ba515009a0330446a33a9acd2731d149908d07bc/ccdexplorer_schema_parser-0.1.4-cp312-cp312-manylinux_2_17_armv7l.manylinux2014_armv7l.whl", hash = "sha256:5e18d0e45f9c4cadbe2465eb0428e006766130240dd3891c5f23f8c4d5f96332", size = 1345829, upload-time = "2024-04-16T10:07:19.361Z" },
-    { url = "https://files.pythonhosted.org/packages/ef/14/84ced80bd95cc5da62304633254667ab9eba2a8d8af67ede542fed365cd0/ccdexplorer_schema_parser-0.1.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:cbc75fc4ede4aaed1c53b941f49921c2e1e412449bf3eb4b05e19c363a6a03dd", size = 1363275, upload-time = "2024-04-16T10:07:33.657Z" },
-]
-
-[[package]]
-name = "ccdexplorer-schema-parser"
-version = "0.1.14"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version < '3.13' and sys_platform == 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'emscripten'",
-    "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-]
-sdist = { url = "https://files.pythonhosted.org/packages/95/e2/26599dc458321e70b27b83cbee94a8fa2faafbe151d475de760ec030fd99/ccdexplorer_schema_parser-0.1.14.tar.gz", hash = "sha256:23c1001050f97e3ed312c64fede16db20c4dc94745b049857ba01a6ab7f7063a", size = 22752, upload-time = "2024-07-05T18:52:45.736Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/92/30/218fe4e498d3877e73576d500a8855ab57573931c97100926c5151634b80/ccdexplorer_schema_parser-0.1.14-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:0f47fd876c3ac2a5abdcf8da7e5cb3fa511feb379a0725fc9016e58096384dd4", size = 578117, upload-time = "2024-07-05T18:52:42.384Z" },
-    { url = "https://files.pythonhosted.org/packages/ee/8c/a77a43134f0685a325592c437788908890ddcdae6b00277c58f715b095c4/ccdexplorer_schema_parser-0.1.14-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:7587ed99d91ff302f4e1ff97a611482716762e0e3b750246a2811bb3b6529661", size = 556402, upload-time = "2024-07-05T18:52:34.291Z" },
-    { url = "https://files.pythonhosted.org/packages/ae/63/e75455a5e33f8bc071907c223778fec331cce02a0b7849674c4164ea6570/ccdexplorer_schema_parser-0.1.14-cp312-cp312-manylinux_2_17_armv7l.manylinux2014_armv7l.whl", hash = "sha256:089d5293ede34af5f27d81b0d4072e63afe3191ae35de4de48fbda4e425afe87", size = 611587, upload-time = "2024-07-05T18:52:01.497Z" },
-    { url = "https://files.pythonhosted.org/packages/8d/7b/55ef939bfb47ab84cc96a98a1679ae0861d9b5d04a670e02335528e1dd87/ccdexplorer_schema_parser-0.1.14-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:125e955d5f0f068db5ce00d849c63662c873d4d1755a52e68c1ea9e88e88550b", size = 627116, upload-time = "2024-07-05T18:52:17.598Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/26/8f4aad402d2bbcddb007be33148df3b73f820966cf796f789ea1b4b73786/ccdexplorer_schema_parser-0.2.0-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:e5c41b0e9886f0048bc0e5ac51f943ac76ec98f00e05be4946cd96284a539831", size = 606274, upload-time = "2026-12-26T12:38:07.751Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/8f/78addc69626aabcfac9af5e5c0bf41793b37ceda9178e6a7f9ff766df86a/ccdexplorer_schema_parser-0.2.0-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:937120b08d8b8c012aa69c1501b1dbec2e9382813044cabc97364e8d16f4daa1", size = 591647, upload-time = "2026-12-26T12:38:06.806Z" },
+    { url = "https://files.pythonhosted.org/packages/32/94/da42773f7fc1c7cebb6eaf07b4f698a88867965b3a9a2f811ec6b2e0d8ac/ccdexplorer_schema_parser-0.2.0-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:4ec33bb4ccab45771f2cee88444137d6960210243f602ec5a20d13c2f63a6098", size = 655565, upload-time = "2026-12-26T12:38:04.07Z" },
+    { url = "https://files.pythonhosted.org/packages/43/fb/0625322dbc02b250f8879686e8e5af0da748b206c81c82fb456088350e75/ccdexplorer_schema_parser-0.2.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:d1e35a8b1e7319586648070e55d6e7b4bbf0e6a9b872ede4fdf36074ecf19c88", size = 692599, upload-time = "2026-12-26T12:38:05.246Z" },
 ]
 
 [[package]]
