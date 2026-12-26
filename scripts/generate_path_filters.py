@@ -47,11 +47,17 @@ def generate_filters(repo_root: pathlib.Path) -> dict:
         for brick in bricks:
             brick_paths.append(f"{brick[6:]}/**")
 
-        # Add the project itself (always)
+        # Add the project itself (always). Every image installs `uv export` of
+        # the root project, so the root pyproject.toml and uv.lock belong to
+        # every project too.
         paths = [
             f"projects/{name}/**",
             *sorted(set(brick_paths)),
             f"projects/{name}/pyproject.toml",
+            "pyproject.toml",
+            "uv.lock",
+            # A change to how images are selected rebuilds them all.
+            "scripts/generate_path_filters.py",
         ]
         filters[name] = paths
 
