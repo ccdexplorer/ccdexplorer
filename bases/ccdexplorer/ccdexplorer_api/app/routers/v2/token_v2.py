@@ -17,7 +17,7 @@ from fastapi.security.api_key import APIKeyHeader
 from fastapi.responses import JSONResponse, RedirectResponse
 from ccdexplorer.grpc_client import GRPCClient
 from ccdexplorer.cis import CIS
-from ccdexplorer.domain.mongo import MongoTypeTokensTag, MongoTypeTokenAddress
+from ccdexplorer.domain.mongo import MongoTypeTokensTag
 from ccdexplorer.grpc_client.CCD_Types import CCD_ContractAddress
 from ccdexplorer.domain.generic import NET
 from ccdexplorer.mongodb import (
@@ -43,8 +43,10 @@ from ccdexplorer.ccdexplorer_api.app.routers.v2.contract_v2 import (
 )
 
 # from ccdexplorer.ccdexplorer_api.app.utils import TokenHolding
+import datetime as dt
 from datetime import date, datetime
-import json
+
+from ccdexplorer.ccdexplorer_api.app import celery_producer
 
 
 def json_serial(obj):
@@ -711,27 +713,24 @@ async def add_token_address_without_token_id_to_metadata_refresh_queue(
     )
 
 
-async def send_metadata_to_redis(r: Redis, repl_dict: dict, net: str):
-    """Push a token metadata refresh request onto the Redis stream.
+#: How often one token's metadata may be fetched again on request. A fetch is
+#: one http request to a url someone put on chain, so this is not about cost
+#: on our side: it keeps the button from becoming a way to make the worker
+#: hammer that url.
+METADATA_REFRESH_COOLDOWN = dt.timedelta(minutes=5)
 
-    Best-effort: this is a queue nudge, not the response payload itself, so a
-    Redis outage/connection refusal shouldn't fail the request that triggered it.
+
+async def queue_metadata_refresh(token_address: str) -> None:
+    """The process_block task ms_metadata consumes, as the recurring job sends it.
+
+    Mainnet only: metadata is never fetched for testnet or devnet tokens, by
+    the recurring job, token accounting or this route.
     """
-    if r is not None and len(repl_dict) > 0:
-        token_address = f"{repl_dict['contract']}-{repl_dict['token_id']}"
-        try:
-            await r.xadd(
-                f"blocks:metadata:{net}",
-                {
-                    "data": json.dumps(
-                        {
-                            "token_address": token_address,
-                        }
-                    ).encode("utf-8")
-                },
-            )
-        except RedisError as error:
-            print(f"Could not enqueue metadata refresh for {token_address}: {error}")
+    await celery_producer.send_task(
+        "process_block",
+        kwargs={"processor": "metadata", "payload": {"token_address": token_address}},
+        queue="mainnet:queue:metadata",
+    )
 
 
 @router.post(
@@ -747,7 +746,7 @@ async def add_token_address_to_metadata_refresh_queue(
     mongodb: MongoDB = Depends(get_mongo_db),
     api_key: str = Security(API_KEY_HEADER),
 ) -> JSONResponse:
-    """Queue a specific token for metadata refresh via Redis.
+    """Fetch a mainnet token's metadata again now, at most once every five minutes per token.
 
     Args:
         request: FastAPI request context providing access to the Redis client.
@@ -770,24 +769,41 @@ async def add_token_address_to_metadata_refresh_queue(
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
         )
 
+    if net != "mainnet":
+        raise HTTPException(status_code=422, detail="Token metadata is only fetched on mainnet.")
+
     token_id = "" if token_id == "_" else token_id
     db_to_use = net_db(mongodb, net)
     token_address = f"<{contract_index},{contract_subindex}>-{token_id}"
-    token_from_collection = db_to_use[Collections.tokens_token_addresses_v2].find_one(
-        {"_id": token_address}
-    )
-    if token_from_collection:
-        ta: MongoTypeTokenAddress = MongoTypeTokenAddress(**token_from_collection)
-        repl_dict = ta.model_dump(exclude_none=True)
-        if "failed_attempt" in repl_dict:
-            del repl_dict["failed_attempt"]
-        await send_metadata_to_redis(request.app.r, repl_dict, net)
-        return JSONResponse({"detail": "Ok"})
-    else:
+    if not db_to_use[Collections.tokens_token_addresses_v2].find_one({"_id": token_address}):
         raise HTTPException(
             status_code=404,
             detail=f"Requested token_id {token_id} from contract <{contract_index},{contract_subindex}> is not found on {net}.",
         )
+
+    # Claimed and checked in one step, so two clicks cannot both queue a fetch.
+    r: Redis | None = request.app.r
+    key = f"metadata_refresh:{net}:{token_address}"
+    cooldown = int(METADATA_REFRESH_COOLDOWN.total_seconds())
+    try:
+        if r is None:
+            raise RedisError("no redis client")
+        claimed = await r.set(key, "1", nx=True, ex=cooldown)
+        if not claimed:
+            ttl = await r.ttl(key)
+    except RedisError:
+        raise HTTPException(status_code=503, detail="Cannot queue a refresh right now.")
+    if not claimed:
+        retry_after = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=max(ttl, 0))
+        raise HTTPException(status_code=429, detail={"retry_after": retry_after.isoformat()})
+
+    try:
+        await queue_metadata_refresh(token_address)
+    except Exception:
+        # Nothing was queued, so the next click should not have to wait.
+        await r.delete(key)
+        raise HTTPException(status_code=503, detail="Cannot queue a refresh right now.")
+    return JSONResponse({"detail": "Ok"})
 
 
 @router.get(

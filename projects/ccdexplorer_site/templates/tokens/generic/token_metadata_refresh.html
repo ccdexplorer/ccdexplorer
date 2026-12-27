@@ -1,0 +1,11 @@
+<div id="token-metadata-refresh" class="mt-1">
+{% if refresh_message %}
+    <span class="text-secondary-emphasis">{{ refresh_message }}</span>
+{% else %}
+    <button type="button" class="btn btn-sm btn-outline-secondary"
+        hx-post="{{env.SITE_URL}}/{{net}}/token/{{token_slug}}/refresh"
+        hx-target="#token-metadata-refresh" hx-swap="outerHTML" hx-disabled-elt="this">
+        Retry now
+    </button>
+{% endif %}
+</div>
