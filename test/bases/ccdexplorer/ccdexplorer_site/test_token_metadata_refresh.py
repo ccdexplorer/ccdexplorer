@@ -62,9 +62,9 @@ async def test_the_route_posts_to_the_api_and_renders_the_message(monkeypatch):
         )
     )
 
-    await tokens.token_metadata_refresh(request, "testnet", 9390, 0, "_", httpx_client=None)
+    await tokens.token_metadata_refresh(request, "mainnet", 9390, 0, "_", httpx_client=None)
 
-    assert posted == ["http://api/v2/testnet/token/9390/0/_/refresh"]
+    assert posted == ["http://api/v2/mainnet/token/9390/0/_/refresh"]
     assert rendered["name"] == "tokens/generic/token_metadata_refresh.html"
     assert rendered["context"]["token_slug"] == "9390/0/_"
     assert "reload the page" in rendered["context"]["refresh_message"].lower()
@@ -92,14 +92,14 @@ class _AnyFilter(dict):
         return self[name]
 
 
-def _render_token_info(stored_token_address: dict) -> str:
+def _render_token_info(stored_token_address: dict, net: str = "mainnet") -> str:
     env = jinja2.Environment(
         loader=jinja2.FileSystemLoader(TEMPLATE_DIR), undefined=jinja2.ChainableUndefined
     )
     env.filters = _AnyFilter(env.filters)
     env.filters["split_into_url_slug"] = _split_into_url_slug
     return env.get_template("tokens/generic/token_info.html").render(
-        net="testnet",
+        net=net,
         env={},
         md=None,
         stored_token_address={"contract": "<9390,0>", **stored_token_address},
@@ -116,12 +116,18 @@ FAILED = {
 
 def test_a_failed_fetch_offers_the_retry():
     html = _render_token_info({"_id": "<9390,0>-01", "failed_attempt": FAILED})
-    assert 'hx-post="/testnet/token/9390/0/01/refresh"' in html
+    assert 'hx-post="/mainnet/token/9390/0/01/refresh"' in html
 
 
 def test_a_fungible_token_uses_an_underscore_for_its_empty_id():
     html = _render_token_info({"_id": "<9391,0>-", "failed_attempt": FAILED})
-    assert 'hx-post="/testnet/token/9391/0/_/refresh"' in html
+    assert 'hx-post="/mainnet/token/9391/0/_/refresh"' in html
+
+
+def test_no_button_off_mainnet_where_metadata_is_never_fetched():
+    for net in ("testnet", "devnet"):
+        html = _render_token_info({"_id": "<9390,0>-01", "failed_attempt": FAILED}, net=net)
+        assert "hx-post" not in html
 
 
 def test_no_button_without_a_failed_fetch():

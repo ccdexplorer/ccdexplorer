@@ -720,12 +720,16 @@ async def add_token_address_without_token_id_to_metadata_refresh_queue(
 METADATA_REFRESH_COOLDOWN = dt.timedelta(minutes=5)
 
 
-async def queue_metadata_refresh(net: str, token_address: str) -> None:
-    """The process_block task ms_metadata for `net` consumes, as the recurring job sends it."""
+async def queue_metadata_refresh(token_address: str) -> None:
+    """The process_block task ms_metadata consumes, as the recurring job sends it.
+
+    Mainnet only: metadata is never fetched for testnet or devnet tokens, by
+    the recurring job, token accounting or this route.
+    """
     await celery_producer.send_task(
         "process_block",
         kwargs={"processor": "metadata", "payload": {"token_address": token_address}},
-        queue=f"{net}:queue:metadata",
+        queue="mainnet:queue:metadata",
     )
 
 
@@ -742,7 +746,7 @@ async def add_token_address_to_metadata_refresh_queue(
     mongodb: MongoDB = Depends(get_mongo_db),
     api_key: str = Security(API_KEY_HEADER),
 ) -> JSONResponse:
-    """Fetch a token's metadata again now, at most once every five minutes per token.
+    """Fetch a mainnet token's metadata again now, at most once every five minutes per token.
 
     Args:
         request: FastAPI request context providing access to the Redis client.
@@ -764,6 +768,9 @@ async def add_token_address_to_metadata_refresh_queue(
             status_code=422,
             detail="Don't be silly. We only support mainnet, testnet, and devnet.",
         )
+
+    if net != "mainnet":
+        raise HTTPException(status_code=422, detail="Token metadata is only fetched on mainnet.")
 
     token_id = "" if token_id == "_" else token_id
     db_to_use = net_db(mongodb, net)
@@ -791,7 +798,7 @@ async def add_token_address_to_metadata_refresh_queue(
         raise HTTPException(status_code=429, detail={"retry_after": retry_after.isoformat()})
 
     try:
-        await queue_metadata_refresh(net, token_address)
+        await queue_metadata_refresh(token_address)
     except Exception:
         # Nothing was queued, so the next click should not have to wait.
         await r.delete(key)

@@ -69,7 +69,7 @@
             Will try again {{stored_token_address.failed_attempt.do_not_try_before|datetime_delta_format_between_dates}} from now.
                         "><i style="color:red;" class="bi bi-exclamation-square"></i></a>
             {% set token_slug = stored_token_address._id|split_into_url_slug %}
-            {% if token_slug %}{% if token_slug.endswith('/') %}{% set token_slug = token_slug ~ '_' %}{% endif %}
+            {% if token_slug and net == 'mainnet' %}{% if token_slug.endswith('/') %}{% set token_slug = token_slug ~ '_' %}{% endif %}
             {% include "tokens/generic/token_metadata_refresh.html" %}{% endif %}
             {% endif %}
 
