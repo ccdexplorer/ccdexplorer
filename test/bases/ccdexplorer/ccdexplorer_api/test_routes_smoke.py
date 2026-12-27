@@ -30,6 +30,10 @@ NOT_SMOKED = {
     # the writable primary: on 2026-12-27 a smoke run marked a real mainnet
     # module "queued". Covered with mongomock in test_module_reverify.py.
     "/v2/{net}/module/{module_ref}/verify": "writes to the module and queues a docker build",
+    # Both queue a real fetch of a url on chain. Covered with fakes in
+    # test_token_metadata_refresh.py.
+    "/v2/{net}/token/{contract_index}/{contract_subindex}/{token_id}/refresh": "queues a metadata fetch",
+    "/v2/{net}/token/{contract_index}/{contract_subindex}/refresh": "redirects to the route above",
 }
 
 

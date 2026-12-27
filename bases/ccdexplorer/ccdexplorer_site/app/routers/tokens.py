@@ -12,6 +12,7 @@
 # pyright: reportIndexIssue=false
 # pyright: reportGeneralTypeIssues=false
 # pyright: reportInvalidTypeArguments=false
+import datetime as dt
 import math
 from typing import Optional
 
@@ -44,6 +45,7 @@ from ccdexplorer.ccdexplorer_site.app.utils import (
     get_url_from_api,
     is_past_datetime,
     pagination_calculator,
+    post_url_from_api,
     tx_type_translation_for_js,
 )
 from fastapi import APIRouter, Depends, Query, Request
@@ -1098,4 +1100,50 @@ async def get_cis2_token_holders_paginated(
             "last_page": max(1, last_page),
             "last_row": total_rows,
         }
+    )
+
+
+def metadata_refresh_message(status_code: int, body) -> str:
+    """What replaces "Retry now", from the api's answer to the refresh."""
+    if status_code == 200:
+        return "Retrying. Reload the page in a minute."
+    if status_code == 429:
+        detail = body.get("detail") if isinstance(body, dict) else None
+        retry_after = detail.get("retry_after") if isinstance(detail, dict) else None
+        try:
+            at = dt.datetime.fromisoformat(retry_after).astimezone(dt.UTC)
+            return f"Retried within the last five minutes. Try again after {at:%H:%M} UTC."
+        except (TypeError, ValueError):
+            return "Retried within the last five minutes. Try again later."
+    return "Could not retry the metadata. Please try again later."
+
+
+@router.post(
+    "/{net}/token/{contract_index}/{contract_subindex}/{token_id}/refresh",
+    response_class=HTMLResponse,
+)
+async def token_metadata_refresh(
+    request: Request,
+    net: str,
+    contract_index: int,
+    contract_subindex: int,
+    token_id: str,
+    httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
+):
+    """The "Retry now" button next to a metadata error: ask the api, show what it said."""
+    token_slug = f"{contract_index}/{contract_subindex}/{token_id}"
+    api_result = await post_url_from_api(
+        f"{request.app.api_url}/v2/{net}/token/{token_slug}/refresh", httpx_client, None
+    )
+    return request.app.templates.TemplateResponse(
+        request,
+        "tokens/generic/token_metadata_refresh.html",
+        {
+            "env": request.app.env,
+            "net": net,
+            "token_slug": token_slug,
+            "refresh_message": metadata_refresh_message(
+                api_result.status_code, api_result.return_value
+            ),
+        },
     )

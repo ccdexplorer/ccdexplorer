@@ -13,6 +13,7 @@ import mongomock
 import pytest
 from fastapi import HTTPException
 
+from ccdexplorer.ccdexplorer_api.app import celery_producer
 from ccdexplorer.ccdexplorer_api.app.routers.v2 import module_v2
 from ccdexplorer.mongodb import Collections
 
@@ -142,7 +143,7 @@ def test_the_task_goes_to_the_module_workers_queue(monkeypatch):
         def send_task(self, name, **kwargs):
             calls.append((name, kwargs))
 
-    monkeypatch.setattr(module_v2, "_celery_producer", lambda: Producer())
+    monkeypatch.setattr(celery_producer, "celery_producer", lambda: Producer())
     import asyncio
 
     asyncio.run(module_v2.queue_module_verification("devnet", REF))

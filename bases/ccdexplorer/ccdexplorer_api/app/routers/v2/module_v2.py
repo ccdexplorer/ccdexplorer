@@ -6,12 +6,10 @@
 # pyright: reportAssignmentType=false
 # pyright: reportPossiblyUnboundVariable=false
 # pyright: reportArgumentType=false
-import asyncio
 import base64
 import datetime as dt
 import json
 import re
-from functools import lru_cache
 from ccdexplorer.ccdexplorer_api.app.utils import (
     await_await,
     apply_docstring_router_wrappers,
@@ -30,31 +28,19 @@ from ccdexplorer.mongodb import (
 from fastapi import APIRouter, Depends, HTTPException, Request, Security
 from fastapi.responses import JSONResponse
 
-from ccdexplorer.env import API_KEY_HEADER as API_KEY_HEADER_NAME, REDIS_URL
+from ccdexplorer.env import API_KEY_HEADER as API_KEY_HEADER_NAME
 from fastapi.security.api_key import APIKeyHeader
 from ccdexplorer.ccdexplorer_api.app.state_getters import get_grpcclient, get_mongo_motor
-from celery import Celery
+from ccdexplorer.ccdexplorer_api.app import celery_producer
 
 router = APIRouter(tags=["Module"], prefix="/v2")
 API_KEY_HEADER = APIKeyHeader(name=API_KEY_HEADER_NAME)
 apply_docstring_router_wrappers(router)
 
 
-@lru_cache(maxsize=1)
-def _celery_producer() -> Celery:
-    """A bare producer on the workers' broker.
-
-    Not ccdexplorer.celery_app: importing that initialises Sentry with the
-    workers' DSN, which would take over this process's own Sentry client.
-    Sending needs only the broker and the serializer.
-    """
-    return Celery("ccd", broker=REDIS_URL, task_serializer="json")
-
-
 async def queue_module_verification(net: str, module_ref: str) -> None:
     """One verify_module task on the queue ms_modules for `net` consumes."""
-    await asyncio.to_thread(
-        _celery_producer().send_task,
+    await celery_producer.send_task(
         "verify_module",
         kwargs={"module_ref": module_ref},
         queue=f"{net}:queue:module_deployed",
