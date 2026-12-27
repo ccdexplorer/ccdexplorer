@@ -739,6 +739,41 @@ class ModuleVerification(BaseModel):
     link_to_source_code: Optional[str] = None
     source_code_at_verification_time: Optional[str] = None
 
+    def may_reverify(self, now: dt.datetime) -> bool:
+        """Whether the module page may offer to verify this module again."""
+        if self.verified:
+            return False
+        last = self.verification_timestamp
+        if last is None:
+            return True
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=dt.UTC)
+        return now - last >= REVERIFY_COOLDOWN
+
+
+#: A verify-build is minutes of docker build on ccd-10, and the retry button is
+#: open to anyone, so a module gets at most one attempt per this long.
+REVERIFY_COOLDOWN = dt.timedelta(hours=1)
+
+
+def reverify_claim_filter(module_ref: str, now: dt.datetime) -> dict:
+    """The modules filter matching `module_ref` only if it may be verified again.
+
+    The same rule as ModuleVerification.may_reverify, as a query, so that
+    claiming the attempt (find_one_and_update) and checking it are one step
+    and two clicks cannot both queue a build. A timestamp that is not a date
+    (absent, null, or a string from older code) does not hold a module back.
+    """
+    stamp = "verification.verification_timestamp"
+    return {
+        "_id": module_ref,
+        "verification.verified": {"$ne": True},
+        "$or": [
+            {stamp: {"$not": {"$type": "date"}}},
+            {stamp: {"$lte": now - REVERIFY_COOLDOWN}},
+        ],
+    }
+
 
 class MongoTypeModule(BaseModel):
     """

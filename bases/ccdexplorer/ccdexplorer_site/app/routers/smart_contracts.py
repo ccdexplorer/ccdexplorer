@@ -13,6 +13,7 @@
 
 # import collections
 import base64
+import datetime as dt
 import json
 import math
 from bisect import bisect_right
@@ -20,7 +21,12 @@ import httpx2 as httpx
 import numpy as np
 import pandas as pd
 import plotly.express as px
-from ccdexplorer.domain.mongo import MongoTypeTokensTag, MongoTypeInstance, MongoTypeModule
+from ccdexplorer.domain.mongo import (
+    ModuleVerification,
+    MongoTypeInstance,
+    MongoTypeModule,
+    MongoTypeTokensTag,
+)
 from ccdexplorer.site_user import SiteUser
 
 # from ccdexplorer.GRPCClient import GRPCClient
@@ -49,6 +55,7 @@ from ccdexplorer.ccdexplorer_site.app.utils import (
     create_dict_for_tabulator_display_for_contracts,
     create_dict_for_tabulator_display_for_module_instances,
     get_url_from_api,
+    post_url_from_api,
     ccdexplorer_plotly_template,
     create_dict_for_tabulator_display,
     tx_type_translation_for_js,
@@ -651,6 +658,54 @@ async def module_module_address(
             "schema_methods": schema_methods,
             "user": user,
             "tags": tags,
+            "may_reverify": may_reverify(module.verification, dt.datetime.now(dt.UTC)),
+        },
+    )
+
+
+def may_reverify(verification: ModuleVerification | None, now: dt.datetime) -> bool:
+    """Whether the module page offers "Verify again"; no record means never tried."""
+    if verification is None:
+        return True
+    return verification.may_reverify(now)
+
+
+def reverify_message(status_code: int, body) -> str:
+    """What replaces the button, from the api's answer to the retry."""
+    if status_code == 200:
+        return "Verification queued. It takes a few minutes; reload the page for the result."
+    if status_code == 409:
+        return "This module is already verified."
+    if status_code == 429:
+        detail = body.get("detail") if isinstance(body, dict) else None
+        retry_after = detail.get("retry_after") if isinstance(detail, dict) else None
+        try:
+            at = dt.datetime.fromisoformat(retry_after).astimezone(dt.UTC)
+            return f"Attempted within the last hour. Try again after {at:%H:%M} UTC."
+        except (TypeError, ValueError):
+            return "Attempted within the last hour. Try again later."
+    return "Could not queue a verification. Please try again later."
+
+
+@router.post("/{net}/module/{module_ref}/verify", response_class=HTMLResponse)
+async def module_reverify(
+    request: Request,
+    net: str,
+    module_ref: str,
+    httpx_client: httpx.AsyncClient = Depends(get_httpx_client),
+):
+    """The "Verify again" button: ask the api, show what it said."""
+    api_result = await post_url_from_api(
+        f"{request.app.api_url}/v2/{net}/module/{module_ref}/verify", httpx_client, None
+    )
+    return request.app.templates.TemplateResponse(
+        request,
+        "smart_contracts/module_reverify.html",
+        {
+            "env": request.app.env,
+            "net": net,
+            "module_ref": module_ref,
+            "reverify_message": reverify_message(api_result.status_code, api_result.return_value),
         },
     )
 

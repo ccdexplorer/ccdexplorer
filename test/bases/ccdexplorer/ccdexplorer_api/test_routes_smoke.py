@@ -26,6 +26,10 @@ UNUSED_ROUTES = {
 # on 2026-12-06.
 NOT_SMOKED = {
     "/v2/{net}/misc/ccd-ohlc/{interval}": "asks Kraken, a third party, on every uncached call",
+    # The smoke test runs against the live database, and TEST_MONGO_URI can be
+    # the writable primary: on 2026-12-27 a smoke run marked a real mainnet
+    # module "queued". Covered with mongomock in test_module_reverify.py.
+    "/v2/{net}/module/{module_ref}/verify": "writes to the module and queues a docker build",
 }
 
 

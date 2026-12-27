@@ -104,6 +104,17 @@ def process_block(self, processor: str, payload: dict[str, Any]) -> dict | None:
         raise
 
 
+@shared_task(name="verify_module", ignore_result=True)
+def verify_module(module_ref: str) -> None:
+    """Verify one module again, as asked for from its page through the api.
+
+    No autoretry: each attempt is a docker build, and the api already limits
+    a module to one attempt an hour.
+    """
+    print(f"Verifying module again on request: {module_ref}")
+    asyncio.run(subscriber.verify_module(NET(RUN_ON_NET), concordium_client, module_ref))
+
+
 def _start_worker() -> None:
     argv = [
         "worker",
