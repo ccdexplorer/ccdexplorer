@@ -6,15 +6,19 @@
 # pyright: reportAssignmentType=false
 # pyright: reportPossiblyUnboundVariable=false
 # pyright: reportArgumentType=false
+import asyncio
 import base64
+import datetime as dt
 import json
 import re
+from functools import lru_cache
 from ccdexplorer.ccdexplorer_api.app.utils import (
     await_await,
     apply_docstring_router_wrappers,
     check_page_bounds,
 )
 from ccdexplorer.domain.generic import NET
+from ccdexplorer.domain.mongo import REVERIFY_COOLDOWN, reverify_claim_filter
 from ccdexplorer.grpc_client import GRPCClient
 from ccdexplorer.grpc_client.CCD_Types import CCD_BlockItemSummary
 from ccdexplorer.grpc_client.types_pb2 import VersionedModuleSource
@@ -26,13 +30,101 @@ from ccdexplorer.mongodb import (
 from fastapi import APIRouter, Depends, HTTPException, Request, Security
 from fastapi.responses import JSONResponse
 
-from ccdexplorer.env import API_KEY_HEADER as API_KEY_HEADER_NAME
+from ccdexplorer.env import API_KEY_HEADER as API_KEY_HEADER_NAME, REDIS_URL
 from fastapi.security.api_key import APIKeyHeader
 from ccdexplorer.ccdexplorer_api.app.state_getters import get_grpcclient, get_mongo_motor
+from celery import Celery
 
 router = APIRouter(tags=["Module"], prefix="/v2")
 API_KEY_HEADER = APIKeyHeader(name=API_KEY_HEADER_NAME)
 apply_docstring_router_wrappers(router)
+
+
+@lru_cache(maxsize=1)
+def _celery_producer() -> Celery:
+    """A bare producer on the workers' broker.
+
+    Not ccdexplorer.celery_app: importing that initialises Sentry with the
+    workers' DSN, which would take over this process's own Sentry client.
+    Sending needs only the broker and the serializer.
+    """
+    return Celery("ccd", broker=REDIS_URL, task_serializer="json")
+
+
+async def queue_module_verification(net: str, module_ref: str) -> None:
+    """One verify_module task on the queue ms_modules for `net` consumes."""
+    await asyncio.to_thread(
+        _celery_producer().send_task,
+        "verify_module",
+        kwargs={"module_ref": module_ref},
+        queue=f"{net}:queue:module_deployed",
+    )
+
+
+@router.post(
+    "/{net}/module/{module_ref}/verify",
+    response_class=JSONResponse,
+)
+async def request_module_verification(
+    request: Request,
+    net: str,
+    module_ref: str,
+    mongomotor: MongoMotor = Depends(get_mongo_motor),
+    api_key: str = Security(API_KEY_HEADER),
+) -> dict:
+    """Queue a fresh verification of a module that is not verified.
+
+    At most once an hour per module, and never for a verified one: each
+    attempt is a docker build of the module's source.
+
+    Args:
+        request: FastAPI request context (unused but required).
+        net: Network identifier, ``mainnet``, ``testnet`` or ``devnet``.
+        module_ref: Module reference (hash).
+        mongomotor: Mongo client dependency used to claim the attempt.
+        api_key: API key extracted from the request headers.
+
+    Returns:
+        ``{"queued": true}`` once the task is on the queue.
+
+    Raises:
+        HTTPException: 422 for an unknown net, 404 for an unknown module, 409
+            if it is already verified, 429 if it was attempted within the hour.
+    """
+    if net not in ["mainnet", "testnet", "devnet"]:
+        raise HTTPException(
+            status_code=422,
+            detail="Don't be silly. We only support mainnet, testnet, and devnet.",
+        )
+    modules = net_db(mongomotor, net)[Collections.modules]
+    now = dt.datetime.now(dt.UTC)
+    claimed = await modules.find_one_and_update(
+        reverify_claim_filter(module_ref, now),
+        {
+            "$set": {
+                "verification.verified": False,
+                "verification.verification_status": "queued",
+                "verification.verification_timestamp": now,
+                "verification.explanation": "Verification queued.",
+            }
+        },
+    )
+    if claimed is None:
+        module = await modules.find_one({"_id": module_ref}, {"verification": 1})
+        if module is None:
+            raise HTTPException(status_code=404, detail="Module not found.")
+        verification = module.get("verification") or {}
+        if verification.get("verified"):
+            raise HTTPException(status_code=409, detail="Module is already verified.")
+        last = verification["verification_timestamp"]
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=dt.UTC)
+        raise HTTPException(
+            status_code=429,
+            detail={"retry_after": (last + REVERIFY_COOLDOWN).isoformat()},
+        )
+    await queue_module_verification(net, module_ref)
+    return {"queued": True}
 
 
 @router.get(

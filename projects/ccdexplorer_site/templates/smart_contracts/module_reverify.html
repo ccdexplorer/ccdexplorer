@@ -1,0 +1,11 @@
+<div id="module-reverify" class="mt-2">
+{% if reverify_message %}
+    <span class="text-secondary-emphasis">{{ reverify_message }}</span>
+{% else %}
+    <button type="button" class="btn btn-sm btn-outline-secondary"
+        hx-post="{{env.SITE_URL}}/{{net}}/module/{{module_ref}}/verify"
+        hx-target="#module-reverify" hx-swap="outerHTML" hx-disabled-elt="this">
+        Verify again
+    </button>
+{% endif %}
+</div>

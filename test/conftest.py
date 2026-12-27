@@ -7,6 +7,11 @@ from dotenv import load_dotenv
 
 load_dotenv()  # populate os.environ from .env before any ccdexplorer import below
 
+# Before anything can build a client: no test may write to a real Mongo.
+import mongo_write_guard
+
+mongo_write_guard.install()
+
 # factory.py calls sentry_sdk.init() at import time, gated only by comparing
 # SITE_URL to a literal string — fragile, and a real Sentry DSN in the ambient
 # environment would make every test run (including its intentional error

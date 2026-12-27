@@ -27,6 +27,9 @@ def tooter(monkeypatch):
     )
     t = core.Tooter()
     t.bark_url = "bark://bark.example/devicekey"
+    # No quiet window unless a test sets one: the env default (23:00-06:00)
+    # made every test here fail when the suite ran at night.
+    t.bark_quiet = None
     t.posts = posts
     return t
 
