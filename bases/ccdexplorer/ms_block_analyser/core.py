@@ -16,6 +16,7 @@ from ccdexplorer.celery_app import app as celery_app
 from ccdexplorer.domain.generic import NET
 from ccdexplorer.env import REDIS_URL, RUN_ON_NET
 from ccdexplorer.grpc_client import GRPCClient
+from ccdexplorer.ms_block_analyser.node_fallback import fetch_block_events
 from ccdexplorer.mongodb import Collections, MongoMotor, net_db
 from ccdexplorer.mongodb.core import MongoDB
 from ccdexplorer.single_instance import SingleInstanceLock
@@ -68,7 +69,8 @@ def extract_processors(block_hash: str) -> list[str]:
     # always include
     processors = ["events_and_impacted", "indexers"]
 
-    block = grpcclient.get_block_transaction_events(block_hash, NET(RUN_ON_NET))
+    # Its own node may be behind the one heartbeat stored the block from.
+    block = fetch_block_events(grpcclient, block_hash, NET(RUN_ON_NET))
     transactions = block.transaction_summaries
 
     account_creation = any([tx.account_creation for tx in transactions])
