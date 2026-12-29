@@ -476,6 +476,20 @@ class GRPCClient(  # type: ignore
                 return
         # all cooled down, keep current index
 
+    def switch_node(self, net: NET) -> str:
+        """Move `net` to its next node, for a caller that knows the current one
+        is the wrong one to ask -- the block analyser, when its node is behind.
+
+        Unlike a connection failure, the node it leaves is not down, so it gets
+        no cooldown. The new channel is probed before its first call. Returns
+        the node now in use.
+        """
+        if len(self.hosts.get(net) or []) > 1:
+            self.host_index[net] = (self.host_index[net] + 1) % len(self.hosts[net])
+            self._was_ready[net] = False
+            self._reconnect_net(net)
+        return self.current_node(net)
+
     def _reconnect_net(self, net: NET) -> None:
         # prevent stampede inside a single process
         with self._reconnect_lock[net]:
