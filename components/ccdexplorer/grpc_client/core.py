@@ -251,6 +251,7 @@ class GRPCClient(  # type: ignore
         self.hosts: dict[NET, list[dict]] = {}
         self._down_until: dict[tuple[NET, int], float] = {}
         self._cooldown_s = 30.0
+        self._throttled_in_a_row = {NET.MAINNET: 0, NET.TESTNET: 0, NET.DEVNET: 0}
         # Configure hosts
         self.hosts[NET.MAINNET] = GRPC_MAINNET
         self.hosts[NET.TESTNET] = GRPC_TESTNET
@@ -352,25 +353,42 @@ class GRPCClient(  # type: ignore
             try:
                 if not streaming:
                     # Unary call
-                    return method(request, timeout=timeout)
-
-                # Server-streaming: call and consume the iterator so we can retry cleanly
-                stream_iter = method(request, timeout=timeout)
-                out = []
-                for item in stream_iter:
-                    out.append(item)
-                return out
+                    response = method(request, timeout=timeout)
+                else:
+                    # Server-streaming: call and consume the iterator so we can retry cleanly
+                    stream_iter = method(request, timeout=timeout)
+                    response = []
+                    for item in stream_iter:
+                        response.append(item)
+                self._throttled_in_a_row[net] = 0
+                return response
 
             except grpc.RpcError as e:
                 throttled = self._is_throttled(e)
                 retryable = throttled or self._is_retryable(e)
 
-                if throttled and attempt < retries:
-                    # Server is fine, just overloaded -- retry on the same
-                    # channel. No reconnect/rotate: that would just pile on
-                    # more connection churn against a node under load.
-                    self._backoff(attempt)
-                    continue
+                if throttled:
+                    self._throttled_in_a_row[net] += 1
+                    if self._throttled_in_a_row[net] >= 2 and len(self.hosts[net]) > 1:
+                        # Refused twice in a row, in this call or across calls:
+                        # the node is full, not having a moment. On 2026-12-30
+                        # the mini's node refused everything for hours while
+                        # ccd-10's answered. Leave it, with the cooldown an
+                        # unreachable node gets so we don't rotate straight back.
+                        self._throttled_in_a_row[net] = 0
+                        self._was_ready[net] = False
+                        self._mark_host_down(net)
+                        self._rotate_host(net)
+                        self._reconnect_net(net)
+                    if attempt < retries:
+                        # A first refusal is retried on the same channel: the
+                        # node may only be briefly loaded, and a reconnect would
+                        # pile connection churn onto it.
+                        self._backoff(attempt)
+                        continue
+                else:
+                    # Any other answer means the node took the request.
+                    self._throttled_in_a_row[net] = 0
 
                 if retryable and attempt < retries:
                     # Connection-level failure: mark not-ready, switch host
