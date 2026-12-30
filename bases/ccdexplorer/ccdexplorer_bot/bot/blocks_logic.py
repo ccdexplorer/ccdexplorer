@@ -36,6 +36,7 @@ from ccdexplorer.site_user import (
 )
 
 from . import public_fetch
+from .error_streaks import ErrorStreaks
 from .utils import Utils as Utils
 
 console = Console()
@@ -1409,9 +1410,18 @@ class Mixin(Utils):
         if id == "bot_last_processed_block":
             self.internal_freqency_timer = dt.datetime.now().astimezone(tz=dt.timezone.utc)
 
+    def _error_streaks(self) -> ErrorStreaks:
+        if getattr(self, "error_streaks", None) is None:
+            self.error_streaks = ErrorStreaks()
+        return self.error_streaks
+
     async def log_error(self, error, block: CCD_BlockComplete, caller: str):
         console.log(f"{caller} has FAILED with {error}.")
         self.exception_raised = True
+        # Only the first of a run of identical failures is sent; on 2026-12-30
+        # a refusing node made every block fail alike, ~800 messages in 3 hours.
+        if not self._error_streaks().record(caller, error, block.block_info.height):
+            return
         self.connections.tooter.relay(
             channel=TooterChannel.BOT,
             title="",
@@ -1419,6 +1429,23 @@ class Mixin(Utils):
             body=f"{caller} has FAILED with {error}. {block.model_dump(exclude_none=True)}",
             notifier_type=TooterType.BOT_MAIN_LOOP_ERROR,
         )
+
+    def close_error_streaks(self, height: int):
+        """Sum up the runs of failures that block `height` got through without."""
+        for streak in self._error_streaks().close_streaks_not_seen_at(height):
+            if streak.count < 2:
+                continue  # its one failure was already sent
+            self.connections.tooter.relay(
+                channel=TooterChannel.BOT,
+                title="",
+                chat_id=ADMIN_CHAT_ID,
+                body=(
+                    f"{streak.caller} failed on {streak.count:,} blocks "
+                    f"({streak.first_height:,} to {streak.last_height:,}) with "
+                    f"{streak.signature}. Block {height:,} got through again."
+                ),
+                notifier_type=TooterType.BOT_MAIN_LOOP_ERROR,
+            )
 
     async def process_new_blocks(self, context: ContextTypes.DEFAULT_TYPE):
         self.full_blocks_to_process: list
@@ -1449,6 +1476,7 @@ class Mixin(Utils):
                         await self.check_for_specials(block)
                     except Exception as ex:
                         await self.log_error(ex, block, "check_for_specials")
+                    self.close_error_streaks(block.block_info.height)
 
                 if not self.exception_raised:
                     bot_last_processed_block = {
